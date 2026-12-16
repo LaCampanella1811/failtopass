@@ -10,31 +10,56 @@ inputs:
   base:
     description: >-
       Base git ref or SHA the changed tests must fail on. For pull_request events pass
-      ${{ github.event.pull_request.base.sha }}. The base commit must exist in the local clone,
-      so check out the repository with fetch-depth: 0 before running this action.
+      ${{ github.event.pull_request.base.sha }}. failtopass reads its config (test command,
+      selection, timeout, pass evidence) from this commit, never from the pull request head, and
+      diffs from merge-base(base, head) to head. The commit must exist in the local clone, so
+      check out the repository with fetch-depth: 0 before running this action. The head is the
+      commit checked out in the workspace: on pull_request, actions/checkout checks out the merge
+      ref by default, so HEAD is the PR merged into the base branch; set checkout `ref` to the
+      PR head SHA to grade the raw head.
     required: true
   test-command:
     description: >-
-      Test command, overriding test-command from the repository's failtopass config.
-      {tests} is replaced with the changed test files, e.g. "python -m pytest -q {tests}".
+      Trusted workflow override for the test command, e.g. "python -m pytest -q {tests}". {tests}
+      is replaced with the selected changed test files (quoted). When empty, failtopass reads
+      test-command from .failtopass.toml or [tool.failtopass] in pyproject.toml at the base
+      commit. Pass it explicitly when the base ref has no config, or to pin the command
+      regardless of the base config. A pull request cannot change this input.
     required: false
     default: ''
   test-file:
     description: >-
       Whitespace- or comma-separated list of changed test files to verify. Overrides automatic
-      test discovery and test-files from config. Entries cannot contain whitespace or commas.
+      test discovery and test-files from the base config. Entries cannot contain whitespace or
+      commas.
     required: false
     default: ''
   test-glob:
     description: >-
       Whitespace- or comma-separated list of glob patterns used to select changed test files.
-      Overrides automatic test discovery and test-globs from config.
+      Overrides automatic test discovery and test-globs from the base config.
     required: false
     default: ''
   timeout:
-    description: 'Timeout in seconds for each test run (on base and on head).'
+    description: >-
+      Timeout in seconds for each test run (on base and on head). Leave empty to use timeout from
+      the base ref's config, or 900 when the config sets none. A non-empty value overrides the
+      config.
     required: false
-    default: '900'
+    default: ''
+  pass-evidence:
+    description: >-
+      How an exit-0 test run proves that tests passed: 'summary' (the default) requires a
+      recognised runner summary with at least one real passed test and no failed, errored,
+      skipped, pending, todo, ignored, cancelled, xfailed or xpassed tests; 'summary-allow-skipped'
+      accepts the same kind of summary when at least one real test passed and some tests were
+      skipped, pending, todo, ignored, cancelled, xfailed or xpassed (all-skipped and failed runs
+      are still rejected); 'exit-code' accepts exit code 0 alone for trusted custom runners
+      without a recognised summary, while a recognised summary reporting failures, skips,
+      xfails or no tests is still rejected. Leave empty to use pass-evidence from the base
+      ref's config.
+    required: false
+    default: ''
   fail-on-no-tests:
     description: >-
       Set to 'true' to fail with exit code 1 when no test files changed between base and head.
@@ -46,12 +71,15 @@ outputs:
   verdict:
     description: >-
       Verdict from the JSON report: proven, not_proven, inconclusive, head_failed, no_tests, or
-      error (also used when failtopass exits before writing a report).
+      error. Set to 'error' when the action rejects an input or failtopass exits before writing
+      a report.
     value: ${{ steps.verify.outputs.verdict }}
   report:
     description: >-
-      Path to the Markdown evidence report relative to the workspace (failtopass.md). The file
-      is absent only if failtopass exited before writing a report.
+      Path to the Markdown evidence report under RUNNER_TEMP (outside the checkouts), or empty
+      when no report was written (including when an input is rejected before verify runs).
+      RUNNER_TEMP is removed at the end of the job; upload the file with
+      actions/upload-artifact if you want to keep it.
     value: ${{ steps.verify.outputs.report }}
 
 runs:
@@ -78,9 +106,21 @@ runs:
         INPUT_TEST_FILE: ${{ inputs.test-file }}
         INPUT_TEST_GLOB: ${{ inputs.test-glob }}
         INPUT_TIMEOUT: ${{ inputs.timeout }}
+        INPUT_PASS_EVIDENCE: ${{ inputs.pass-evidence }}
         INPUT_FAIL_ON_NO_TESTS: ${{ inputs.fail-on-no-tests }}
       run: |
         set -uo pipefail
+
+        # Write the step outputs even when an input is rejected before verify runs, so the
+        # documented contract (verdict=error, report empty) holds on every exit path.
+        write_outputs() {
+          if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+            {
+              echo "verdict=$1"
+              echo "report=$2"
+            } >> "$GITHUB_OUTPUT"
+          fi
+        }
 
         # Inputs arrive through environment variables and are assembled into bash arrays, so
         # spaces, quotes, commas and globs are never evaluated as shell syntax.
@@ -88,30 +128,40 @@ runs:
         test_command="${INPUT_TEST_COMMAND:-}"
         test_file_list="${INPUT_TEST_FILE:-}"
         test_glob_list="${INPUT_TEST_GLOB:-}"
-        timeout="${INPUT_TIMEOUT:-900}"
+        timeout="${INPUT_TIMEOUT:-}"
+        pass_evidence="$(printf '%s' "${INPUT_PASS_EVIDENCE:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
         fail_on_no_tests="$(printf '%s' "${INPUT_FAIL_ON_NO_TESTS:-false}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
-        report="failtopass.md"
 
         if [[ -z "$base" ]]; then
           echo "::error title=failtopass::Input 'base' is required (the base git ref or SHA, e.g. the pull_request base SHA)."
+          write_outputs error ""
           exit 2
         fi
-        if ! [[ "$timeout" =~ ^[1-9][0-9]*$ ]]; then
-          echo "::error title=failtopass::Input 'timeout' must be a positive integer number of seconds (got '${timeout}')."
+        if [[ -n "$timeout" ]] && ! [[ "$timeout" =~ ^[1-9][0-9]*$ ]]; then
+          echo "::error title=failtopass::Input 'timeout' must be empty or a positive integer number of seconds (got '${INPUT_TIMEOUT:-}')."
+          write_outputs error ""
           exit 2
         fi
+        case "$pass_evidence" in
+          ""|summary|exit-code|summary-allow-skipped) ;;
+          *)
+            echo "::error title=failtopass::Input 'pass-evidence' must be empty, 'summary', 'summary-allow-skipped' or 'exit-code' (got '${INPUT_PASS_EVIDENCE:-}')."
+            write_outputs error ""
+            exit 2
+            ;;
+        esac
         case "$fail_on_no_tests" in
           true|false|"") ;;
           *)
             echo "::error title=failtopass::Input 'fail-on-no-tests' must be 'true' or 'false' (got '${INPUT_FAIL_ON_NO_TESTS:-}')."
+            write_outputs error ""
             exit 2
             ;;
         esac
 
-        # Split lists on commas and whitespace. Glob patterns stay quoted so the shell does not
-        # expand them against the workspace before failtopass sees them.
+        # Split list inputs on commas and whitespace. Glob patterns stay quoted so the shell does
+        # not expand them against the workspace before failtopass sees them.
         split_list() {
-          # Print a trailing newline so the final entry is not dropped by read at EOF.
           printf '%s\n' "$1" | tr ',' '\n' | tr -s '[:space:]' '\n'
         }
         test_files=()
@@ -127,9 +177,25 @@ runs:
           fi
         done < <(split_list "$test_glob_list")
 
-        args=(verify --repo . --base "$base" --timeout "$timeout" --json failtopass.json --markdown "$report")
+        # Write reports outside the checked-out workspace. The workspace and its contents are
+        # writable by the pull request's test code; RUNNER_TEMP is a per-job runner directory
+        # that is not part of the checkout.
+        report_dir="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/failtopass-verify"
+        mkdir -p "$report_dir"
+        json_path="$report_dir/failtopass.json"
+        report_path="$report_dir/failtopass.md"
+        # Never let files from an earlier run masquerade as this run's report.
+        rm -f "$json_path" "$report_path"
+
+        args=(verify --repo . --base "$base" --json "$json_path" --markdown "$report_path")
         if [[ -n "$test_command" ]]; then
           args+=(--test-cmd "$test_command")
+        fi
+        if [[ -n "$timeout" ]]; then
+          args+=(--timeout "$timeout")
+        fi
+        if [[ -n "$pass_evidence" ]]; then
+          args+=(--pass-evidence "$pass_evidence")
         fi
         for item in "${test_files[@]}"; do
           args+=(--test-file "$item")
@@ -141,20 +207,30 @@ runs:
           args+=(--fail-on-no-tests)
         fi
 
-        # Never let files from an earlier run masquerade as this run's report.
-        rm -f failtopass.json "$report"
+        # Test code from the pull request is untrusted. Remove the workflow command files and
+        # tokens from the verify process itself as well as from the test children (verify.py
+        # scrubs them before spawning tests), so nothing under test can append to the step
+        # summary or set outputs/environment for later steps. This bash shell keeps them for the
+        # steps below.
+        scrub=(GITHUB_STEP_SUMMARY GITHUB_ENV GITHUB_OUTPUT GITHUB_PATH GITHUB_TOKEN GH_TOKEN
+               ACTIONS_RUNTIME_TOKEN ACTIONS_RUNTIME_URL ACTIONS_CACHE_URL ACTIONS_RESULTS_URL
+               ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN)
+        env_args=()
+        for name in "${scrub[@]}"; do
+          env_args+=(-u "$name")
+        done
 
         # Test output comes from the pull request and is untrusted, so stop interpreting workflow
         # commands while failtopass prints its report to the log, then re-enable them.
         stop_token="$(python -c 'import secrets; print(secrets.token_hex(16))')"
         echo "::stop-commands::${stop_token}"
         exit_code=0
-        python -m failtopass "${args[@]}" || exit_code=$?
+        env "${env_args[@]}" python -m failtopass "${args[@]}" || exit_code=$?
         printf '\n'
         echo "::${stop_token}::"
 
         verdict=""
-        if [[ -f failtopass.json ]]; then
+        if [[ -f "$json_path" ]]; then
           verdict="$(python -c '
         import json, sys
         try:
@@ -165,7 +241,7 @@ runs:
         value = data.get("verdict", "")
         if isinstance(value, str):
             print(value.strip())
-        ' failtopass.json 2>/dev/null || true)"
+        ' "$json_path" 2>/dev/null || true)"
           verdict="$(printf '%s' "$verdict" | tr -d '\r\n')"
         fi
         if [[ -z "$verdict" ]]; then
@@ -175,10 +251,10 @@ runs:
         echo "failtopass verdict: ${verdict} (exit code: ${exit_code})"
 
         if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
-          if [[ -f "$report" ]]; then
+          if [[ -f "$report_path" ]]; then
             {
               printf '\n'
-              cat "$report"
+              cat "$report_path"
               printf '\n'
             } >> "$GITHUB_STEP_SUMMARY"
           else
@@ -194,12 +270,11 @@ runs:
           fi
         fi
 
-        if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
-          {
-            echo "verdict=${verdict}"
-            echo "report=${report}"
-          } >> "$GITHUB_OUTPUT"
+        report_out=""
+        if [[ -f "$report_path" ]]; then
+          report_out="$report_path"
         fi
+        write_outputs "$verdict" "$report_out"
 
         if [[ "$exit_code" -ne 0 ]]; then
           echo "::error title=failtopass::failtopass verify failed with verdict '${verdict}' (exit code ${exit_code})."

@@ -542,6 +542,195 @@ def test_allow_skipped_note_mentions_xpassed():
     assert "xpassed" in info["note"]
 
 
+# --- Round-5 CI fix: Node TAP-reporter missing-module load classification -----------------
+
+
+NODE_TAP_MISSING = r'''TAP version 13
+# node:internal/modules/cjs/loader:1520
+#   throw err;
+#   ^
+# Error: Cannot find module '../newmod.cjs'
+# Require stack:
+# - C:\tmp\work\tests\test_calc.test.cjs
+#     at Object.<anonymous> (C:\tmp\work\tests\test_calc.test.cjs:4:16) {
+#   code: 'MODULE_NOT_FOUND',
+#   requireStack: [
+#     'C:\\tmp\\work\\tests\\test_calc.test.cjs'
+#   ]
+# }
+# Node.js v24.19.0
+# Subtest: tests\test_calc.test.cjs
+not ok 1 - tests\test_calc.test.cjs
+  ---
+  duration_ms: 85.5
+  type: 'test'
+  failureType: 'testCodeFailure'
+  exitCode: 1
+  code: 'ERR_TEST_FAILURE'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+'''
+
+NODE_TAP_MISSING_TRUNCATED = r'''TAP version 13
+# node:internal/modules/cjs/loader:1520
+# Error: Cannot find module '../newmod.cjs'
+# Require stack:
+# - C:\tmp\work\tests\test_calc.test.cjs
+# Subtest: tests\test_calc.test.cjs
+not ok 1 - tests\test_calc.test.cjs
+'''
+
+NODE_TAP_LAZY_MISSING = r'''TAP version 13
+# Subtest: add
+not ok 1 - add
+  ---
+  duration_ms: 0.8
+  type: 'test'
+  failureType: 'testCodeFailure'
+  error: |-
+    Cannot find module '../newmod.cjs'
+    Require stack:
+    - C:\tmp\work\tests\test_calc.test.cjs
+  code: 'MODULE_NOT_FOUND'
+  stack: |-
+    TestContext.<anonymous> (C:\tmp\work\tests\test_calc.test.cjs:4:31)
+  ...
+1..1
+# tests 1
+# pass 0
+# fail 1
+'''
+
+NODE_TAP_ESM_MISSING = r'''TAP version 13
+# Subtest: add
+not ok 1 - add
+  ---
+  error: "Cannot find module 'C:\\tmp\\work\\newmod.cjs' imported from C:\\tmp\\work\\tests\\test_calc.test.cjs"
+  code: 'ERR_MODULE_NOT_FOUND'
+  ...
+1..1
+# tests 1
+# pass 0
+# fail 1
+'''
+
+NODE_TAP_ASSERTION = r'''TAP version 13
+# Subtest: add
+not ok 1 - add
+  ---
+  duration_ms: 0.9
+  type: 'test'
+  location: 'C:\tmp\work\tests\test_calc.test.cjs:4:1'
+  failureType: 'testCodeFailure'
+  error: '-1 == 5'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 5
+  actual: -1
+  ...
+1..1
+# tests 1
+# pass 0
+# fail 1
+'''
+
+
+def test_classify_node_tap_missing_module_and_assertion_failure():
+    tap_cmd = "node --test --test-reporter=tap tests/test_calc.test.cjs"
+    default_tap_cmd = "node --test tests/test_calc.test.cjs"
+    # Missing module at test-file load time (TAP-prefixed error, require stack, error code).
+    assert classify_failure(NODE_TAP_MISSING, 1, default_tap_cmd) == "load_error"
+    assert classify_failure(NODE_TAP_MISSING, 1, tap_cmd) == "load_error"
+    # A wrapper command has no `--test` in its argv; TAP summary / requireStack / Subtest identify it.
+    assert classify_failure(NODE_TAP_MISSING, 1, "python run_node_tests.py") == "load_error"
+    assert classify_failure(NODE_TAP_MISSING_TRUNCATED, 1, "python run_node_tests.py") == "load_error"
+    # Lazy require of a head-only module fails inside the test: indented YAML error block + code.
+    assert classify_failure(NODE_TAP_LAZY_MISSING, 1, tap_cmd) == "load_error"
+    assert classify_failure(NODE_TAP_LAZY_MISSING, 1, "python run_node_tests.py") == "load_error"
+    # ESM dynamic import of a missing module (single-line YAML `error:` field).
+    assert classify_failure(NODE_TAP_ESM_MISSING, 1, tap_cmd) == "load_error"
+    # A normal TAP assertion failure is a test failure, not a load error.
+    assert classify_failure(NODE_TAP_ASSERTION, 1, tap_cmd) == "test_failure"
+    assert classify_failure(NODE_TAP_ASSERTION, 1, "python run_node_tests.py") == "test_failure"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_node_tap_missing_module_is_inconclusive(tmp_path):
+    repo, base = make_repo_with(tmp_path, {
+        "calc.cjs": "exports.add = (a, b) => a - b;\n",
+        ".failtopass.toml": 'test-command = "node --test --test-reporter=tap {tests}"\n',
+    })
+    write(repo, "calc.cjs", "exports.add = (a, b) => a + b;\n")
+    write(repo, "newmod.cjs", "exports.answer = 5;\n")
+    write(repo, "tests/test_calc.test.cjs",
+          "const test = require('node:test');\n"
+          "const assert = require('node:assert');\n"
+          "const calc = require('../calc.cjs');\n"
+          "const newmod = require('../newmod.cjs');\n"
+          "test('add', () => assert.equal(calc.add(2, 3), newmod.answer));\n")
+    head = commit(repo, "fix calc.cjs, add newmod.cjs and a TAP node test requiring both")
+
+    result = verify(repo, base, head=head)
+
+    assert result.verdict == "inconclusive"
+    assert result.red is not None and result.red.failure_kind == "load_error"
+    assert result.green is not None and result.green.status == "passed"
+    assert result.green.evidence == "passed"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_node_tap_lazy_missing_module_is_inconclusive(tmp_path):
+    repo, base = make_repo_with(tmp_path, {
+        "calc.cjs": "exports.add = (a, b) => a - b;\n",
+        ".failtopass.toml": 'test-command = "node --test --test-reporter=tap {tests}"\n',
+    })
+    write(repo, "calc.cjs", "exports.add = (a, b) => a + b;\n")
+    write(repo, "newmod.cjs", "exports.answer = 5;\n")
+    write(repo, "tests/test_calc.test.cjs",
+          "const test = require('node:test');\n"
+          "const assert = require('node:assert');\n"
+          "const calc = require('../calc.cjs');\n"
+          "test('add', () => {\n"
+          "  const newmod = require('../newmod.cjs');\n"
+          "  assert.equal(calc.add(2, 3), newmod.answer);\n"
+          "});\n")
+    head = commit(repo, "fix + head-only module lazily required inside the node test")
+
+    result = verify(repo, base, head=head)
+
+    assert result.verdict == "inconclusive"
+    assert result.red is not None and result.red.failure_kind == "load_error"
+    assert result.green is not None and result.green.evidence == "passed"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_node_tap_assertion_failure_with_fix_is_proven(tmp_path):
+    repo, base = make_repo_with(tmp_path, {
+        "calc.cjs": "exports.add = (a, b) => a - b;\n",
+        ".failtopass.toml": 'test-command = "node --test --test-reporter=tap {tests}"\n',
+    })
+    write(repo, "calc.cjs", "exports.add = (a, b) => a + b;\n")
+    write(repo, "tests/test_calc.test.cjs",
+          "const test = require('node:test');\n"
+          "const assert = require('node:assert');\n"
+          "const calc = require('../calc.cjs');\n"
+          "test('add', () => assert.equal(calc.add(2, 3), 5));\n")
+    head = commit(repo, "fix calc.cjs + TAP node assertion test")
+
+    result = verify(repo, base, head=head)
+
+    assert result.verdict == "proven"
+    assert result.red is not None and result.red.failure_kind == "test_failure"
+    assert result.green is not None and result.green.evidence == "passed"
+
+
 # --- Round-3 review: pytest 9 subtests summaries -----------------------------------------
 
 

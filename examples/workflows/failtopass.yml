@@ -1,7 +1,7 @@
 # Example workflow: run failtopass on every pull request.
 #
 # Copy this file to .github/workflows/failtopass.yml.
-# Pin the action to a release tag or commit SHA once a release exists.
+# The action is not released yet; pin it to a release tag or commit SHA once one exists.
 name: failtopass
 
 on:
@@ -12,7 +12,6 @@ permissions:
   # failtopass itself never comments, labels, or pushes. If you later add a step that posts
   # the report as a pull request comment, add "pull-requests: write" here.
 
-
 jobs:
   verify:
     name: Verify test evidence
@@ -21,26 +20,58 @@ jobs:
       - name: Check out the pull request
         uses: actions/checkout@v7
         with:
-          # failtopass diffs the base commit against the pull request head, so full history is
-          # needed to make the base SHA available locally.
+          # failtopass diffs the base commit against the checked-out PR commit (HEAD; on
+          # pull_request that is the merge ref unless `ref` is set; see below), so full history
+          # is needed to make the base SHA available locally.
           fetch-depth: 0
+          # failtopass runs the pull request's test code. Keep the checkout token out of
+          # .git/config so that code cannot read it from the workspace.
+          persist-credentials: false
 
-      # failtopass runs your test command inside throwaway git worktrees, so the project's test
-      # dependencies must already be installed on the runner. Add your project's usual setup
-      # steps here, for example:
-      #
-      #   - uses: actions/setup-python@v7
-      #     with:
-      #       python-version: '3.12'
-      #   - run: python -m pip install -e . pytest
-      #
-      # or use uv, poetry, npm, go, ... whatever the repository needs.
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
 
-      # base is the commit before the fix; HEAD is the pull request checkout.
-      # test-command is optional and overrides the test command from the repository's
-      # failtopass config (.failtopass.toml or [tool.failtopass] in pyproject.toml).
+      # failtopass runs your test command inside throwaway git worktrees of this repository, so
+      # the project's test dependencies must already be installed on the runner. Install them
+      # the same way your normal test job does; this is only an example for a Python project.
+      - name: Install test dependencies
+        run: python -m pip install -e . pytest
+
+      # base is the target-branch commit the changed tests must fail on. failtopass reads its
+      # config (test-command, test-files/test-globs, timeout, pass-evidence) from that commit,
+      # never from the pull request head, and diffs merge-base(base, head)..head.
+      #
+      # The head side is HEAD: the commit checked out above. On pull_request, actions/checkout
+      # checks out the merge ref by default, so HEAD is the PR merged into the base branch. To
+      # grade the raw PR head instead, add `ref: ${{ github.event.pull_request.head.sha }}` to the
+      # checkout step.
+      #
+      # test-command here is a trusted workflow override. It is optional: when omitted,
+      # failtopass uses test-command from .failtopass.toml or [tool.failtopass] in
+      # pyproject.toml at the base commit. Passing it explicitly is the simplest way to run when
+      # the base ref has no failtopass config. A pull request cannot change this input.
       - name: Verify changed tests fail on base and pass on head
+        id: verify
         uses: LaCampanella1811/failtopass@v0
         with:
           base: ${{ github.event.pull_request.base.sha }}
-          test-command: pytest -q {tests}
+          test-command: python -m pytest -q {tests}
+
+      # The step summary gets the Markdown report. The report file itself is written under
+      # RUNNER_TEMP (not the workspace) and is exposed as the step's `report` output. To keep it,
+      # add a step such as:
+      #
+      #   - uses: actions/upload-artifact@v4
+      #     if: always()
+      #     with:
+      #       name: failtopass-report
+      #       path: ${{ steps.verify.outputs.report }}
+
+      # Two opt-in pass-evidence modes exist for the cases the default rejects:
+      #   pass-evidence: summary-allow-skipped  accept a recognised summary when at least one
+      #       real test passed and some tests were skipped/xfailed (all-skipped still fails)
+      #   pass-evidence: exit-code  accept exit code 0 alone for a trusted custom runner
+      # Add either to the `with:` block above. Both weaken the default guarantee; prefer fixing
+      # the runner or moving the new test to a file without skips when you can.

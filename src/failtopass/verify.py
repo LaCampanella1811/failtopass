@@ -738,49 +738,114 @@ def _node_test_context(lines, command):
     )
 
 
+NODE_MODULE_NOT_FOUND_PATTERNS = (
+    # Normal spec output, TAP `# Error: ...` lines (older Node default / --test-reporter=tap), and
+    # indented YAML/error blocks (`    Cannot find module '...'`).
+    re.compile(r"^(?:Error(?: \[ERR_MODULE_NOT_FOUND\])?:\s*)?Cannot find (?:module|package) '([^']+)'"),
+    # TAP YAML single-line error field, including ESM's `... imported from ...` wording.
+    re.compile(r"^error:\s*[\"']?(?:Error:\s*)?Cannot find (?:module|package) '([^']+)'"),
+)
+NODE_MODULE_NOT_FOUND_CODE_RE = re.compile(
+    r"^code:\s*[\"']?(?:MODULE_NOT_FOUND|ERR_MODULE_NOT_FOUND)\b"
+)
+
+
+def _node_error_text(line):
+    """Strip TAP's `# ` comment prefix and surrounding whitespace from a Node output line."""
+    stripped = line.strip()
+    if stripped.startswith("#"):
+        stripped = stripped[1:].strip()
+    return stripped
+
+
+def _node_error_target(lines):
+    """Return the missing module name from a Node module-not-found error (TAP or spec)."""
+    for line in lines:
+        text = _node_error_text(line)
+        for pattern in NODE_MODULE_NOT_FOUND_PATTERNS:
+            match = pattern.match(text)
+            if match:
+                return match.group(1)
+    return None
+
+
+def _node_test_stack_paths(lines):
+    """Candidate test paths from Node Require stack / TAP requireStack / TAP Subtest / stacks."""
+    candidates = []
+    in_stack = False
+    in_require_stack = False
+    for line in lines:
+        text = _node_error_text(line)
+        if text == "Require stack:":
+            in_stack = True
+            in_require_stack = False
+            continue
+        if in_stack:
+            item = re.match(r"^-\s+(\S.*?)\s*$", text)
+            if item:
+                candidates.append(item.group(1))
+                continue
+            if text:
+                in_stack = False
+        if re.match(r"^requireStack:\s*\[\s*$", text):
+            in_require_stack = True
+            continue
+        if in_require_stack:
+            if text.startswith("]"):
+                in_require_stack = False
+                continue
+            item = re.match(r"^[\"'](.+?)[\"'],?$", text)
+            if item:
+                candidates.append(item.group(1))
+            continue
+        subtest = re.match(r"^Subtest:\s+(.+?)\s*$", text)
+        if subtest:
+            candidates.append(subtest.group(1))
+        frame = re.search(r"\((.+?):\d+:\d+\)\s*$", text) or re.match(
+            r"^at\s+(.+?):\d+:\d+\s*$", text
+        )
+        if frame:
+            candidates.append(frame.group(1))
+    paths = []
+    for candidate in candidates:
+        candidate = candidate.strip()
+        if not candidate or candidate == "[eval]":
+            continue
+        if candidate.endswith("/[eval]") or candidate.endswith("\\[eval]"):
+            continue
+        paths.append(candidate)
+    return paths
+
+
 def _node_test_load_error(lines, command):
     """A Node test file that cannot resolve a required module is a load error, not a missing runner.
 
-    `node -e "require('mocha')"` and `node missing.js` stay environment errors; `node --test` or a
-    test file whose Require stack includes a test-like path is a load error (a test dependency is
-    missing on base).
+    Handles both Node's spec output and its TAP reporter (older Node default / `--test-reporter=tap`):
+    TAP prefixes error lines with `# ` (`# Error: Cannot find module '...'`, `# Require stack:`) and
+    nests lazy/missing-module errors in indented YAML error blocks (`Cannot find module '...'`,
+    `code: 'MODULE_NOT_FOUND'`). `node -e "require('mocha')"` and `node missing.js` stay environment
+    errors; `node --test` / TAP test context or a test file in the Require stack is a load error (a
+    test dependency is missing on base).
     """
-    error_re = re.compile(r"^Error(?: \[ERR_MODULE_NOT_FOUND\])?: Cannot find (?:module|package) '([^']+)'")
-    target = None
-    for line in lines:
-        match = error_re.match(line)
-        if match:
-            target = match.group(1)
-            break
-    if target is None:
+    target = _node_error_target(lines)
+    module_not_found_code = any(
+        NODE_MODULE_NOT_FOUND_CODE_RE.match(_node_error_text(line)) for line in lines
+    )
+    if target is None and not module_not_found_code:
         return False
-    # The entry script itself is missing (e.g. `node --test missing.test.cjs`): invocation error.
-    args = [a.strip("\"'") for a in re.findall(r'"[^"]*"|\'[^\']*\'|\S+', command or "")]
-    target_norm = target.replace("\\", "/")
-    for arg in args:
-        if not arg or arg in ("node", "node.exe", "--test") or arg.startswith("-"):
-            continue
-        arg_norm = arg.replace("\\", "/")
-        if target_norm == arg_norm or target_norm.endswith("/" + arg_norm) or target_norm.endswith(arg_norm):
-            return False
+    if target is not None:
+        # The entry script itself is missing (e.g. `node --test missing.test.cjs`): invocation error.
+        args = [a.strip("\"'") for a in re.findall(r'"[^"]*"|\'[^\']*\'|\S+', command or "")]
+        target_norm = target.replace("\\", "/")
+        for arg in args:
+            if not arg or arg in ("node", "node.exe", "--test") or arg.startswith("-"):
+                continue
+            arg_norm = arg.replace("\\", "/")
+            if target_norm == arg_norm or target_norm.endswith("/" + arg_norm) or target_norm.endswith(arg_norm):
+                return False
     if _node_test_context(lines, command):
         return True
-    stack = []
-    in_stack = False
-    for line in lines:
-        if line.strip() == "Require stack:":
-            in_stack = True
-            continue
-        if in_stack:
-            item = re.match(r"^-\s+(\S.*?)\s*$", line)
-            if item:
-                candidate = item.group(1).strip()
-                if candidate and candidate != "[eval]" and not candidate.endswith("/[eval]") and not candidate.endswith("\\[eval]"):
-                    stack.append(candidate)
-                continue
-            if line.strip():
-                in_stack = False
-    for candidate in stack:
+    for candidate in _node_test_stack_paths(lines):
         norm = candidate.replace("\\", "/")
         parts = [part for part in norm.split("/") if part]
         for start in range(len(parts)):
