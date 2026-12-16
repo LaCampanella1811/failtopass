@@ -1,0 +1,83 @@
+diff --git a/src/requests/auth.py b/src/requests/auth.py
+index aff9b5ba..3a0ef1b3 100644
+--- a/src/requests/auth.py
++++ b/src/requests/auth.py
+@@ -17,7 +17,7 @@ from base64 import b64encode
+ from typing import TYPE_CHECKING, Any, Final, cast, overload
+ 
+ from ._internal_utils import to_native_string
+-from .compat import basestring, str, urlparse
++from .compat import basestring, quote, str, urlparse
+ from .cookies import extract_cookies_to_jar
+ from .utils import parse_dict_header
+ 
+@@ -121,6 +121,34 @@ class HTTPProxyAuth(HTTPBasicAuth):
+         return r
+ 
+ 
++def _digest_credential_bytes(value: bytes | str) -> bytes:
++    """Return the octets used when hashing Digest credentials.
++
++    ``str`` credentials have always been hashed as UTF-8 by Requests. ``bytes``
++    credentials are treated as already-encoded octets so that passing UTF-8
++    bytes (the workaround for non-latin credentials) hashes the credential
++    instead of the bytes object's repr.
++    """
++    if isinstance(value, bytes):
++        return value
++    return str(value).encode("utf-8")
++
++
++def _digest_username(value: bytes | str) -> str:
++    """Return the text form of a Digest username for header rendering.
++
++    UTF-8 bytes are decoded as UTF-8; byte strings that are not valid UTF-8
++    fall back to latin-1, matching Requests' historical assumption for
++    pre-encoded credentials.
++    """
++    if isinstance(value, bytes):
++        try:
++            return value.decode("utf-8")
++        except UnicodeDecodeError:
++            return value.decode("latin-1")
++    return str(value)
++
++
+ class HTTPDigestAuth(AuthBase):
+     """Attaches HTTP Digest Authentication to the given Request object."""
+ 
+@@ -218,7 +246,13 @@ class HTTPDigestAuth(AuthBase):
+         if p_parsed.query:
+             path += f"?{p_parsed.query}"
+ 
+-        A1 = f"{self.username}:{realm}:{self.password}"
++        A1 = b":".join(
++            (
++                _digest_credential_bytes(self.username),
++                _digest_credential_bytes(realm),
++                _digest_credential_bytes(self.password),
++            )
++        )
+         A2 = f"{method}:{path}"
+ 
+         HA1 = hash_utf8(A1)
+@@ -250,8 +284,18 @@ class HTTPDigestAuth(AuthBase):
+         self._thread_local.last_nonce = nonce
+ 
+         # XXX should the partial digests be encoded too?
++        username = _digest_username(self.username)
++        try:
++            username.encode("latin-1")
++        except UnicodeEncodeError:
++            # RFC 7616 section 3.4 / RFC 5987: usernames that cannot be
++            # represented in a latin-1 header are sent as an ext-value.
++            username_param = f"username*=UTF-8''{quote(username, safe='')}"
++        else:
++            username_param = f'username="{username}"'
++
+         base = (
+-            f'username="{self.username}", realm="{realm}", nonce="{nonce}", '
++            f'{username_param}, realm="{realm}", nonce="{nonce}", '
+             f'uri="{path}", response="{respdig}"'
+         )
+         if opaque:

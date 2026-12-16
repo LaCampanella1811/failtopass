@@ -1,0 +1,55 @@
+﻿diff --git a/tests/test_lowlevel.py b/tests/test_lowlevel.py
+index 0a722b07..eb95e0a5 100644
+--- a/tests/test_lowlevel.py
++++ b/tests/test_lowlevel.py
+@@ -1,9 +1,11 @@
+ import threading
+ 
+ import pytest
++from urllib3.exceptions import ProtocolError
+ 
+ import requests
+ from requests.compat import JSONDecodeError
++from requests.exceptions import ChunkedEncodingError
+ from tests.testserver.server import Server, consume_socket_content
+ 
+ from .utils import override_environ
+@@ -426,3 +428,38 @@ def test_json_decode_compatibility_for_alt_utf_encodings():
+     assert isinstance(excinfo.value, requests.exceptions.RequestException)
+     assert isinstance(excinfo.value, JSONDecodeError)
+     assert r.text not in str(excinfo.value)
++
++
++def test_response_content_retains_error():
++    """Accessing response.content again must re-raise a stream read error.
++
++    A failed stream is left at EOF, so without remembering the error a second
++    access would silently return empty content instead. See
++    https://github.com/psf/requests/issues/4965.
++    """
++
++    class BrokenRaw:
++        """A raw stream that fails partway through and is then exhausted."""
++
++        def __init__(self):
++            self.stream_calls = 0
++
++        def stream(self, chunk_size, decode_content=True):
++            self.stream_calls += 1
++            if self.stream_calls == 1:
++                yield b"partial"
++                raise ProtocolError("IncompleteRead(5 bytes read)")
++            # After a stream failure the raw response is at EOF, so a retry
++            # would yield no data.
++            return
++
++    r = requests.Response()
++    r.status_code = 200
++    r.raw = BrokenRaw()
++
++    with pytest.raises(ChunkedEncodingError):
++        r.content
++
++    # The error must be retained instead of turning into empty content.
++    with pytest.raises(ChunkedEncodingError):
++        r.content

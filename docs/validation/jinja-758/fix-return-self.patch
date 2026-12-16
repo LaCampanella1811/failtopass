@@ -1,0 +1,20 @@
+diff --git a/src/jinja2/environment.py b/src/jinja2/environment.py
+index acaaffb5..6dc003c2 100644
+--- a/src/jinja2/environment.py
++++ b/src/jinja2/environment.py
+@@ -1210,6 +1210,15 @@ class Template:
+         )
+         return env.from_string(source, template_class=cls)
+ 
++    def __copy__(self) -> "Template":
++        """Templates are immutable, so return self instead of copying."""
++        return self
++
++    def __deepcopy__(self, memo: dict[int, t.Any]) -> "Template":
++        """Templates are immutable, so return self instead of copying."""
++        memo[id(self)] = self
++        return self
++
+     @classmethod
+     def from_code(
+         cls,

@@ -1,0 +1,21 @@
+diff --git a/tests/test_pickle.py b/tests/test_pickle.py
+index b0f6bcfe..d2c450ce 100644
+--- a/tests/test_pickle.py
++++ b/tests/test_pickle.py
+@@ -1,6 +1,16 @@
++import copy
+ import pickle
+ 
++from jinja2 import Template
++
+ 
+ def test_environment(env):
+     env = pickle.loads(pickle.dumps(env))
+     assert env.from_string("x={{ x }}").render(x=42) == "x=42"
++
++
++def test_template_deepcopy():
++    t = Template("Hello {{ name }}!")
++    copied = copy.deepcopy(t)
++    assert copied.render(name="World") == "Hello World!"
++    assert t.render(name="World") == "Hello World!"

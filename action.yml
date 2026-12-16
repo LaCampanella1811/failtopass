@@ -1,0 +1,207 @@
+name: 'failtopass verify'
+description: 'Evidence gate for bug-fix PRs: the changed tests must fail on base and pass on head.'
+author: 'failtopass contributors'
+
+branding:
+  icon: 'check-circle'
+  color: 'green'
+
+inputs:
+  base:
+    description: >-
+      Base git ref or SHA the changed tests must fail on. For pull_request events pass
+      ${{ github.event.pull_request.base.sha }}. The base commit must exist in the local clone,
+      so check out the repository with fetch-depth: 0 before running this action.
+    required: true
+  test-command:
+    description: >-
+      Test command, overriding test-command from the repository's failtopass config.
+      {tests} is replaced with the changed test files, e.g. "python -m pytest -q {tests}".
+    required: false
+    default: ''
+  test-file:
+    description: >-
+      Whitespace- or comma-separated list of changed test files to verify. Overrides automatic
+      test discovery and test-files from config. Entries cannot contain whitespace or commas.
+    required: false
+    default: ''
+  test-glob:
+    description: >-
+      Whitespace- or comma-separated list of glob patterns used to select changed test files.
+      Overrides automatic test discovery and test-globs from config.
+    required: false
+    default: ''
+  timeout:
+    description: 'Timeout in seconds for each test run (on base and on head).'
+    required: false
+    default: '900'
+  fail-on-no-tests:
+    description: >-
+      Set to 'true' to fail with exit code 1 when no test files changed between base and head.
+      With the default 'false', no_tests is reported in the verdict but the step succeeds.
+    required: false
+    default: 'false'
+
+outputs:
+  verdict:
+    description: >-
+      Verdict from the JSON report: proven, not_proven, inconclusive, head_failed, no_tests, or
+      error (also used when failtopass exits before writing a report).
+    value: ${{ steps.verify.outputs.verdict }}
+  report:
+    description: >-
+      Path to the Markdown evidence report relative to the workspace (failtopass.md). The file
+      is absent only if failtopass exited before writing a report.
+    value: ${{ steps.verify.outputs.report }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Set up Python 3.12
+      uses: actions/setup-python@v7
+      with:
+        python-version: '3.12'
+
+    - name: Install failtopass
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        python -m pip install --disable-pip-version-check "${ACTION_PATH}"
+
+    - name: Run failtopass verify
+      id: verify
+      shell: bash
+      env:
+        INPUT_BASE: ${{ inputs.base }}
+        INPUT_TEST_COMMAND: ${{ inputs.test-command }}
+        INPUT_TEST_FILE: ${{ inputs.test-file }}
+        INPUT_TEST_GLOB: ${{ inputs.test-glob }}
+        INPUT_TIMEOUT: ${{ inputs.timeout }}
+        INPUT_FAIL_ON_NO_TESTS: ${{ inputs.fail-on-no-tests }}
+      run: |
+        set -uo pipefail
+
+        # Inputs arrive through environment variables and are assembled into bash arrays, so
+        # spaces, quotes, commas and globs are never evaluated as shell syntax.
+        base="${INPUT_BASE:-}"
+        test_command="${INPUT_TEST_COMMAND:-}"
+        test_file_list="${INPUT_TEST_FILE:-}"
+        test_glob_list="${INPUT_TEST_GLOB:-}"
+        timeout="${INPUT_TIMEOUT:-900}"
+        fail_on_no_tests="$(printf '%s' "${INPUT_FAIL_ON_NO_TESTS:-false}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
+        report="failtopass.md"
+
+        if [[ -z "$base" ]]; then
+          echo "::error title=failtopass::Input 'base' is required (the base git ref or SHA, e.g. the pull_request base SHA)."
+          exit 2
+        fi
+        if ! [[ "$timeout" =~ ^[1-9][0-9]*$ ]]; then
+          echo "::error title=failtopass::Input 'timeout' must be a positive integer number of seconds (got '${timeout}')."
+          exit 2
+        fi
+        case "$fail_on_no_tests" in
+          true|false|"") ;;
+          *)
+            echo "::error title=failtopass::Input 'fail-on-no-tests' must be 'true' or 'false' (got '${INPUT_FAIL_ON_NO_TESTS:-}')."
+            exit 2
+            ;;
+        esac
+
+        # Split lists on commas and whitespace. Glob patterns stay quoted so the shell does not
+        # expand them against the workspace before failtopass sees them.
+        split_list() {
+          # Print a trailing newline so the final entry is not dropped by read at EOF.
+          printf '%s\n' "$1" | tr ',' '\n' | tr -s '[:space:]' '\n'
+        }
+        test_files=()
+        while IFS= read -r item; do
+          if [[ -n "$item" ]]; then
+            test_files+=("$item")
+          fi
+        done < <(split_list "$test_file_list")
+        test_globs=()
+        while IFS= read -r item; do
+          if [[ -n "$item" ]]; then
+            test_globs+=("$item")
+          fi
+        done < <(split_list "$test_glob_list")
+
+        args=(verify --repo . --base "$base" --timeout "$timeout" --json failtopass.json --markdown "$report")
+        if [[ -n "$test_command" ]]; then
+          args+=(--test-cmd "$test_command")
+        fi
+        for item in "${test_files[@]}"; do
+          args+=(--test-file "$item")
+        done
+        for item in "${test_globs[@]}"; do
+          args+=(--test-glob "$item")
+        done
+        if [[ "$fail_on_no_tests" == "true" ]]; then
+          args+=(--fail-on-no-tests)
+        fi
+
+        # Never let files from an earlier run masquerade as this run's report.
+        rm -f failtopass.json "$report"
+
+        # Test output comes from the pull request and is untrusted, so stop interpreting workflow
+        # commands while failtopass prints its report to the log, then re-enable them.
+        stop_token="$(python -c 'import secrets; print(secrets.token_hex(16))')"
+        echo "::stop-commands::${stop_token}"
+        exit_code=0
+        python -m failtopass "${args[@]}" || exit_code=$?
+        printf '\n'
+        echo "::${stop_token}::"
+
+        verdict=""
+        if [[ -f failtopass.json ]]; then
+          verdict="$(python -c '
+        import json, sys
+        try:
+            with open(sys.argv[1], encoding="utf-8") as handle:
+                data = json.load(handle)
+        except (OSError, ValueError):
+            raise SystemExit(0)
+        value = data.get("verdict", "")
+        if isinstance(value, str):
+            print(value.strip())
+        ' failtopass.json 2>/dev/null || true)"
+          verdict="$(printf '%s' "$verdict" | tr -d '\r\n')"
+        fi
+        if [[ -z "$verdict" ]]; then
+          verdict="error"
+          echo "::warning title=failtopass::No JSON verdict was produced; using verdict 'error'."
+        fi
+        echo "failtopass verdict: ${verdict} (exit code: ${exit_code})"
+
+        if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+          if [[ -f "$report" ]]; then
+            {
+              printf '\n'
+              cat "$report"
+              printf '\n'
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              printf '\n'
+              echo "### failtopass"
+              echo ""
+              echo "failtopass exited with code ${exit_code} before writing a report (verdict: ${verdict})."
+              echo ""
+              echo "See the action log for the error message."
+              echo ""
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+        fi
+
+        if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+          {
+            echo "verdict=${verdict}"
+            echo "report=${report}"
+          } >> "$GITHUB_OUTPUT"
+        fi
+
+        if [[ "$exit_code" -ne 0 ]]; then
+          echo "::error title=failtopass::failtopass verify failed with verdict '${verdict}' (exit code ${exit_code})."
+        fi
+        exit "$exit_code"

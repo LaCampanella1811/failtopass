@@ -1,0 +1,24 @@
+diff --git a/src/jinja2/environment.py b/src/jinja2/environment.py
+index acaaffb5..b61d714f 100644
+--- a/src/jinja2/environment.py
++++ b/src/jinja2/environment.py
+@@ -1210,6 +1210,19 @@ class Template:
+         )
+         return env.from_string(source, template_class=cls)
+ 
++    def __copy__(self) -> "Template":
++        """Return a shallow copy sharing the immutable compiled state."""
++        clone: Template = object.__new__(type(self))
++        clone.__dict__.update(self.__dict__)
++        return clone
++
++    def __deepcopy__(self, memo: dict[int, t.Any]) -> "Template":
++        """Return a distinct copy sharing the immutable compiled state."""
++        clone = object.__new__(type(self))
++        memo[id(self)] = clone
++        clone.__dict__.update(self.__dict__)
++        return clone
++
+     @classmethod
+     def from_code(
+         cls,
