@@ -33,16 +33,19 @@ evidence that tests actually ran and passed. No model or network connection is n
 
 ## Install
 
-From a checkout of this repository:
+The repository is public and tagged `v0.1.0`. There is no PyPI package yet, so install from the
+tagged source:
 
 ```bash
+python -m pip install "git+https://github.com/LaCampanella1811/failtopass@v0.1.0"
+# or from a checkout:
+git clone https://github.com/LaCampanella1811/failtopass
+cd failtopass
 python -m pip install -e .
 ```
 
-The repository is private and there is no release tag or PyPI package yet. CI has run on the
-initial commit only, not on the current tree; the Action and the example workflow have not run
-on GitHub yet. The snippets below use the intended repository path; replace `@v0` with a release
-tag or commit SHA once one exists (see [GitHub Action](#github-action)).
+The Action snippets below use `LaCampanella1811/failtopass@v0.1.0`; pin a tag or commit SHA (see
+[GitHub Action](#github-action)).
 
 You need Git and Python 3.10+, and the project's test dependencies installed in the
 environment that runs failtopass. It runs your test command inside temporary worktrees and does
@@ -226,7 +229,7 @@ exit code and environment patterns. The decision order is in
 
 - **Load error** (collection/startup crash, lazy import of a head-only module, Go build failure,
   Cargo/TypeScript compile error, Ruby `LoadError`, Jest suite load failure, a Node test file
-  that cannot resolve a module): tests did not run. A base load error with a passing head, or
+  that cannot resolve a module in spec or TAP reporter output): tests did not run. A base load error with a passing head, or
   load errors on both sides, gives `inconclusive`; a base load error with a failing head gives
   `head_failed`, as does a head load error unless base also failed to load.
 - **Environment error**: missing runner/command, usage errors, missing modules at runner start,
@@ -259,10 +262,10 @@ The Action runs `verify` only. It sets up Python 3.12, installs failtopass from 
 checkout, runs it against the PR, appends the Markdown report to the step summary, and exposes
 `verdict` and `report` outputs. `repro` is a local CLI workflow, not an Action input.
 
-The repository is private and 0.1.0 has no release tag yet, so the Action cannot be used from
-another repository. The Action and the example workflow have not run on GitHub yet. Once the
-repository is published and tagged, replace `@v0` with the release tag or a commit SHA; use
-[examples/workflows/failtopass.yml](https://github.com/LaCampanella1811/failtopass/blob/main/examples/workflows/failtopass.yml) as a starting point.
+The Action is tagged `v0.1.0` (commit `c6f17e3`) and has been run on GitHub against that tag in
+a smoke pull request; see [Validation](#validation). Use `LaCampanella1811/failtopass@v0.1.0` (or
+a commit SHA) in `uses:`; `@v0` is not a moving tag. The example workflow in
+[examples/workflows/failtopass.yml](https://github.com/LaCampanella1811/failtopass/blob/main/examples/workflows/failtopass.yml) is a starting point.
 
 ```yaml
 name: evidence
@@ -283,7 +286,7 @@ jobs:
       # Install the project's test dependencies; failtopass runs your test command in worktrees.
       - run: python -m pip install -e . pytest
       - id: failtopass
-        uses: LaCampanella1811/failtopass@v0
+        uses: LaCampanella1811/failtopass@v0.1.0
         with:
           base: ${{ github.event.pull_request.base.sha }}
           test-command: python -m pytest -q {tests}
@@ -645,24 +648,31 @@ shipping a model or a service.
   the base-ref config, pass-evidence and harness hardening, the same nine commit pairs were
   re-run on the final build and all returned the expected verdicts. Details and per-case
   results are in [docs/validation/README.md](https://github.com/LaCampanella1811/failtopass/blob/main/docs/validation/README.md).
-- The automated test suite has 379 tests (173 verify, 39 CLI, 167 repro). The definitive serial
-  run on the final tree passed all 379 on Windows 10/Python 3.12.10 in 11m44s (704.07s), exit 0;
-  earlier runs are recorded in [docs/validation/README.md](https://github.com/LaCampanella1811/failtopass/blob/main/docs/validation/README.md).
-  `.github/workflows/ci.yml` runs the suite on `ubuntu-latest` for Python 3.10 to 3.13 (with
-  `tomli` installed on 3.10 so the TOML tests run; the no-TOML path is covered by
-  `test_python310_toml_unavailable_note`) and on `windows-latest` with Python 3.12, using
-  `pytest>=9,<10`. CI has run on the initial commit only, not on the current tree; the Action
-  and the example workflow have not run on GitHub yet (the repository is private and has no
-  release tag).
+- The release tree (tag `v0.1.0`, commit `c6f17e3`) has 383 tests (177 verify, 39 CLI, 167
+  repro). CI run [49845620733](https://github.com/LaCampanella1811/failtopass/actions/runs/49845620733)
+  passed on Ubuntu with Python 3.10 to 3.13 (with `tomli` on 3.10 and `pytest>=9,<10`) and on
+  Windows with Python 3.12; per-job results are in
+  [docs/validation/README.md](https://github.com/LaCampanella1811/failtopass/blob/main/docs/validation/README.md).
+  A local serial run on the 379-test pre-TAP-fix tree passed on Windows 10/Python 3.12.10 in
+  11m44s (704.07s), exit 0; it is historical.
+- The Action ran on GitHub against tag `v0.1.0` in a same-repo smoke pull request (since closed):
+  a failing-then-fixed test gave `PROVEN`
+  ([run 49846036220](https://github.com/LaCampanella1811/failtopass/actions/runs/49846036220)), a
+  vacuous test gave `not_proven` with the step failing and the report uploaded
+  ([run 49846624014](https://github.com/LaCampanella1811/failtopass/actions/runs/49846624014)),
+  and a reverted fix gave `head_failed`
+  ([run 49846289560](https://github.com/LaCampanella1811/failtopass/actions/runs/49846289560)). The
+  smoke test also checked the workflow-command env scrub and the report's non-test warning.
+- PyPI is pending (install from the tagged GitHub source); there are no external users yet.
 
 This is early validation, not a benchmark: three issues, nine commit pairs (five real merged
-commits plus four negative/crafted cases), two repositories, one Windows/Python 3.12
-environment, and no external users yet.
+commits plus four negative/crafted cases), two repositories, local end-to-end runs on Windows
+10/Python 3.12.10 plus CI on Ubuntu and Windows, and no external users yet.
 
 ## Development
 
 ```bash
-python -m pip install -e . pytest
+python -m pip install -e . 'pytest>=9,<10'
 python -m pytest -q
 # run from the tree without installing:
 PYTHONPATH=src python -m failtopass --help

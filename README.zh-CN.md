@@ -9,7 +9,7 @@ failtopass 查的就是这件事：一个修 bug 的 PR，改动过的测试放�
 
 本地 CLI，加一个 GitHub Action。Python 3.10+，运行时不需要装第三方包，MIT 许可。verify 不用模型，工具本身也不联网；`repro` 才需要读 issue、跑你的 agent。
 
-> 现在的状态：仓库是私有的，还没有 release tag，也没发到 PyPI。CI 只在最初的 commit 上跑过，当前这棵树还没在 GitHub 上跑过；Action 和示例 workflow 也没在 GitHub 上跑过（Action 的 YAML 和 shell 步骤在本地 Git Bash 上验过）。下面指向本仓库的 GitHub 链接、`git clone` 和 Action 的 `uses:` 要等仓库公开之后才有效。中文文档对应 [English README](https://github.com/LaCampanella1811/failtopass/blob/main/README.md)。
+> 现在的状态：仓库已经公开，打了 tag `v0.1.0`（发布 commit `c6f17e3`）；还没发到 PyPI，得从带 tag 的 GitHub 源装。CI 在发布 commit 上全部通过（Ubuntu 3.10–3.13 和 Windows 3.12），Action 也在真实 tag 上做过冒烟；结果和记录见下面的“验证到哪一步”和 [docs/validation](https://github.com/LaCampanella1811/failtopass/tree/main/docs/validation)。中文文档对应 [English README](https://github.com/LaCampanella1811/failtopass/blob/main/README.md)。
 
 ## 为什么
 
@@ -23,15 +23,17 @@ TDD 的规矩是先红后绿：没见它红过，就不算绿。failtopass 这�
 
 ## 装和跑
 
-还没发 PyPI，得从源码装。仓库公开后：
+仓库已经公开，打了 tag `v0.1.0`。还没发 PyPI，所以从带 tag 的源码装：
 
 ```bash
+python -m pip install "git+https://github.com/LaCampanella1811/failtopass@v0.1.0"
+# 或者克隆下来装本地副本：
 git clone https://github.com/LaCampanella1811/failtopass
 cd failtopass
 python -m pip install -e .
 ```
 
-在那之前，直接在本地副本里跑 `python -m pip install -e .`。
+下面的 Action 示例用 `LaCampanella1811/failtopass@v0.1.0`；固定到某个 tag 或 commit SHA 就行（见 [GitHub Action](#github-action)）。
 
 开始前需要：Git；Python 3.10+；被测项目的测试依赖已经装在你跑 failtopass 的环境里（verify 的临时 worktree 共用这个环境，工具不会建 venv）；`repro` 还需要一个能非交互接受 prompt 的 agent，以及 issue（URL，或者 `--issue-json` 文件）。如果项目是 editable 装的，先看下面“editable install 会骗过 base run”那一条。
 
@@ -145,7 +147,11 @@ pytest 9 的 subtest（`N subtests passed/failed/skipped`）也会解析：subte
 
 ## GitHub Action
 
-在 PR 上跑 verify（仓库是私有的，0.1.0 还没有 release tag，别的仓库现在还不能用这个 Action；Action 和示例 workflow 也还没在 GitHub 上跑过）：
+Action 只跑 `verify`；`repro` 是本地 CLI 的工作流，没有 Action 输入。它装 Python 3.12 和 failtopass，跑 `verify`，把报告写进 step summary，输出 `verdict` 和 `report`，退出码跟 verify 一致。
+
+Action 打了 tag `v0.1.0`（commit `c6f17e3`），也在 GitHub 上用这个 tag 在同一个仓库的冒烟 PR 里跑过；结果见下面的“验证到哪一步”。`uses:` 里写 `LaCampanella1811/failtopass@v0.1.0`（或者某个 commit SHA）；`@v0` 不是移动 tag。示例 workflow 在 [examples/workflows/failtopass.yml](https://github.com/LaCampanella1811/failtopass/blob/main/examples/workflows/failtopass.yml)，可以当起点。
+
+在 PR 上跑 verify：
 
 ```yaml
 name: evidence
@@ -169,7 +175,7 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install -e . pytest
 
-      - uses: LaCampanella1811/failtopass@v0
+      - uses: LaCampanella1811/failtopass@v0.1.0
         with:
           base: ${{ github.event.pull_request.base.sha }}
           test-command: python -m pytest -q {tests}
@@ -177,11 +183,11 @@ jobs:
 
 `fetch-depth: 0` 是为了让 base commit 在本地；`persist-credentials: false` 是别让 PR 的测试代码从 `.git/config` 里读到 checkout token。项目自己的依赖用你平时那套装（`pip install -e . pytest`、uv、poetry、npm、go 都行），装完再跑 Action。
 
-Action 只跑 `verify`；`repro` 是本地 CLI 的工作流，没有 Action 输入。Action 是 composite：它装 Python 3.12 和 failtopass，跑 `verify`，把报告写进 step summary，输出 `verdict` 和 `report`，退出码跟 verify 一致。输入：`base`（必填，传 `github.event.pull_request.base.sha`）、`test-command`（可信的 workflow 覆盖，建议写死；不写就读 base 上的配置）、`test-file`、`test-glob`、`timeout`（留空读 base 配置，没有就 900 秒；填了得是正整数，否则退出 2）、`pass-evidence`（`summary`、`summary-allow-skipped` 或 `exit-code`；留空读 base 配置，默认 `summary`；填错退出 2）、`fail-on-no-tests`（默认 false）。输出：`verdict`、`report`。`verdict` 在还没写出报告就退出时是 `error`，包括输入校验没过、Action 直接拒绝的情况；`report` 是 Markdown 的绝对路径，没写出报告时为空；JSON 不是输出。`test-file`、`test-glob` 用空格或逗号分隔多个。
+输入：`base`（必填，传 `github.event.pull_request.base.sha`）、`test-command`（可信的 workflow 覆盖，建议写死；不写就读 base 上的配置）、`test-file`、`test-glob`、`timeout`（留空读 base 配置，没有就 900 秒；填了得是正整数，否则退出 2）、`pass-evidence`（`summary`、`summary-allow-skipped` 或 `exit-code`；留空读 base 配置，默认 `summary`；填错退出 2）、`fail-on-no-tests`（默认 false）。输出：`verdict`、`report`。`verdict` 在还没写出报告就退出时是 `error`，包括输入校验没过、Action 直接拒绝的情况；`report` 是 Markdown 的绝对路径，没写出报告时为空；JSON 不是输出。`test-file`、`test-glob` 用空格或逗号分隔多个。
 
 示例里的 checkout 默认拉的是 `pull_request` 的合并 ref，所以 `HEAD`（绿的那次）是 PR 合进 base 之后的结果；要判原始 PR head，在 checkout 上加 `ref: ${{ github.event.pull_request.head.sha }}`。
 
-报告和 JSON 写在 `$RUNNER_TEMP/failtopass-verify/`（`failtopass.md` 和 `failtopass.json`），不落到 PR 能改的工作区。`RUNNER_TEMP` 在 job 结束时会清掉，想留报告就加一步 `actions/upload-artifact`（示例见 `examples/workflows/failtopass.yml`）。
+报告和 JSON 写在 `$RUNNER_TEMP/failtopass-verify/`（`failtopass.md` 和 `failtopass.json`），不落到 PR 能改的工作区。`RUNNER_TEMP` 在 job 结束时会清掉，想留报告就加一步 `actions/upload-artifact@v7`（示例见 [examples/workflows/failtopass.yml](https://github.com/LaCampanella1811/failtopass/blob/main/examples/workflows/failtopass.yml)）。
 
 `verify` 进程和它拉起的测试子进程都拿不到 `GITHUB_STEP_SUMMARY`、`GITHUB_ENV`、`GITHUB_OUTPUT`、`GITHUB_PATH`、`GITHUB_TOKEN`、`GH_TOKEN`，以及 `ACTIONS_RUNTIME_TOKEN`、`ACTIONS_RUNTIME_URL`、`ACTIONS_CACHE_URL`、`ACTIONS_RESULTS_URL`、`ACTIONS_ID_TOKEN_REQUEST_URL`、`ACTIONS_ID_TOKEN_REQUEST_TOKEN` 这 12 个变量（Action 用 `env -u` 跑 verify，`verify.py` 起测试前再清一遍），常规的 step summary / env 注入路径被堵住。不过 runner 的命令文件还在 `$RUNNER_TEMP` 下，测试代码和 runner 在同一个文件系统上；这是纵深防御，不是沙箱。`::stop-commands::` 只保护日志流。Action 不评论、不打标签、不推送。
 
@@ -290,9 +296,11 @@ fix 检查会让红绿两边看到同一套测试侧文件：
 
 - **三个真实 issue**：psf/requests #6102、#4965，pallets/jinja #758。每个都由独立 agent 只拿 issue URL 和 upstream clone 去做，写成离线、确定性的失败测试，再用候选修复把它跑绿。三个 issue 都在记录的 upstream commit 上复现了，截至 2026-12-16 也都还开着；候选修复是本地补丁，没有发给上游，也不代表上游会收（jinja #758 那个仓库还有明确的 AI 贡献政策）。这三轮是人工做的，早于 `repro` 现在的实现，不是工具跑出来的；它们正好是 `repro` 想替人省掉的那部分活。报告、测试和补丁在 [docs/validation/](https://github.com/LaCampanella1811/failtopass/tree/main/docs/validation)。
 - **dogfooding**：`verify` 在 more-itertools 和 loguru 的 5 个真实已合并 commit 和 4 个反例/构造用例上跑过。最早那轮用的是加固前的 0.1.0 构建，抓出了分类和 verdict 的真问题：断言文本里出现 `ModuleNotFoundError` 被误判成加载错误、base 过而 head 挂的 verdict 缺口、命令跑不起来没归到环境错误；都在 0.1.0 定稿前修了，那轮结果只当历史记录看。加固后的构建把同样 9 组 commit 对重跑过（前后两版加固后的树都跑过），结论一致：POS1–POS5 是 `proven`，NEG1 `not_proven`、NEG2 `no_tests`、NEG3 `head_failed`、NEG4 `inconclusive`。逐例结果和 red/green 摘要在 [docs/validation/README.md](https://github.com/LaCampanella1811/failtopass/blob/main/docs/validation/README.md)。
-- **本地测试**：写这份文档时，测试套件有 379 个用例（`tests/test_verify.py` 173、`tests/test_cli.py` 39、`tests/test_repro.py` 167）；在 Windows 10 / Python 3.12.10 上单独串行跑过一遍，379 个全过、退出码 0（704.07 秒，记录在 [docs/validation/README.md](https://github.com/LaCampanella1811/failtopass/blob/main/docs/validation/README.md)）。`.github/workflows/ci.yml` 在 `ubuntu-latest` 上跑 Python 3.10–3.13（3.10 装 `tomli`，让 TOML 测试能跑；不装 `tomli` 的那条路由 `test_python310_toml_unavailable_note` 覆盖），也在 `windows-latest` 上跑 Python 3.12，都装 `pytest>=9,<10`。CI 只在最初的 commit 上跑过，当前这棵树还没在 GitHub 上跑过（这里说的是工作流配置，不是 CI 已经跑绿）；仓库是私有的，还没有 release tag，Action 和示例 workflow 也没在 GitHub 上跑过。Action 的 YAML 解析过，shell 步骤在本地 Git Bash 上跑过（base 配置回退、`RUNNER_TEMP` 报告、环境变量清理、`summary`/`summary-allow-skipped`/`exit-code` 三种模式、`test-glob`、`no_tests` + `fail-on-no-tests`、非法输入退出 2），不是在 GitHub runner 上。
+- **发布树和 CI**：发布树（tag `v0.1.0`，commit `c6f17e3`）有 383 个用例（`tests/test_verify.py` 177、`tests/test_cli.py` 39、`tests/test_repro.py` 167）。CI run [49845620733](https://github.com/LaCampanella1811/failtopass/actions/runs/49845620733) 在 Ubuntu（Python 3.10–3.13，3.10 装 `tomli`，`pytest>=9,<10`）和 Windows（Python 3.12，带 Node TAP 修复）上全部通过；逐 job 耗时在 [docs/validation/README.md](https://github.com/LaCampanella1811/failtopass/blob/main/docs/validation/README.md)。更早那次 CI 只在最初的 commit 上跑过，早于发布树的代码和 Node TAP 处理。发布前那棵 379 个用例的树（173 verify、39 CLI、167 repro；还没加 Node TAP 处理）在本地 Windows 10 / Python 3.12.10 上单独串行跑过一遍，全过、退出码 0（704.07 秒）；那是历史记录。
+- **Action 冒烟**：Action 在 GitHub 上用 tag `v0.1.0` 在同一个仓库的冒烟 PR 里跑过（冒烟 PR 已关，分支也删了）：一个先挂后修的测试拿到 `PROVEN`（[run 49846036220](https://github.com/LaCampanella1811/failtopass/actions/runs/49846036220)）；一个空测试拿到 `not_proven`，Action step 失败、报告已上传（[run 49846624014](https://github.com/LaCampanella1811/failtopass/actions/runs/49846624014)）；一个把修复回退掉的测试拿到 `head_failed`（[run 49846289560](https://github.com/LaCampanella1811/failtopass/actions/runs/49846289560)）。这次冒烟还检查了 workflow 命令文件的环境变量清理和报告里的非测试文件警告。示例 workflow 用的是同一个 tag 和同样的输入，但没有单独原样跑过。
+- **本地验证和 PyPI**：Action 的 YAML 解析过，shell 步骤在本地 Git Bash 上跑过（base 配置回退、`RUNNER_TEMP` 报告、环境变量清理、`summary`/`summary-allow-skipped`/`exit-code` 三种模式、`test-glob`、`no_tests` + `fail-on-no-tests`、非法输入退出 2），不是在 GitHub runner 上。PyPI 还没发，得从带 tag 的 GitHub 源装（`pip install failtopass` 现在还不行）；仓库已经公开，tag `v0.1.0` 已经推上去。目前还没有外部用户。
 
-这是早期验证，不是 benchmark：三个 issue、九个 commit 对（含两个构造的反例 head）、两个仓库、一台 Windows/Python 3.12 机器，还没有外部用户。Go、Cargo、Ruby、TypeScript 的分类只用单元测试和标准输出样本验过，端到端没装这些工具链（Node 用 v24.19.0）；端到端只在 Windows 10 + Python 3.12.10 上跑过。
+这是早期验证，不是 benchmark：三个 issue、九个 commit 对（含两个构造的反例 head）、两个仓库、本地在 Windows 10 / Python 3.12.10 上跑过端到端，CI 在 Ubuntu 和 Windows 上都全部通过，还没有外部用户。Go、Cargo、Ruby、TypeScript 的分类只用单元测试和标准输出样本验过，端到端没装这些工具链（Node 用 v24.19.0）；本地端到端只在 Windows 10 + Python 3.12.10 上跑过。
 
 ## 同类项目
 
@@ -309,7 +317,7 @@ fix 检查会让红绿两边看到同一套测试侧文件：
 ## 开发
 
 ```bash
-python -m pip install -e . pytest
+python -m pip install -e . 'pytest>=9,<10'
 python -m pytest -q
 # 不装也能从源码树跑
 PYTHONPATH=src python -m failtopass --help

@@ -1,7 +1,8 @@
 # Validation
 
-These runs were done on 2026-12-16 and 2026-12-17 (Asia/Shanghai), on Windows 10 with
-Python 3.12.10. Agents worked independently: each issue agent was given only an issue URL and a
+These runs were done on 2026-12-16 and 2026-12-17 (Asia/Shanghai): local runs on Windows 10
+with Python 3.12.10, plus the release-tree CI run on Ubuntu and Windows. Agents worked
+independently: each issue agent was given only an issue URL and a
 fresh clone of the upstream repository, asked to write a minimal failing test (not to fix the
 bug), to verify a candidate fix if possible, and to avoid any upstream writes. No PR, issue or
 comment was created on GitHub. Raw logs and scratch repositories from these runs are not
@@ -17,33 +18,44 @@ included in this repository; the tables and records below are the durable summar
   base-ref config, pass-evidence and harness-symmetry changes; the verdicts it produced are
   recorded below as history. The same nine commit pairs were re-run on the final build and all
   returned the expected verdicts; see [Re-check on the final build](#re-check-on-the-final-build).
-- The automated test suite has 379 tests (173 `tests/test_verify.py`, 39 `tests/test_cli.py`,
-  167 `tests/test_repro.py`). The definitive serial run on the final tree passed all 379; the
-  command, environment, date, count, duration and exit code are recorded under
-  [Test suite runs](#test-suite-runs). On Python 3.10 the CI workflow installs `tomli` so the
-  TOML tests run; without `tomli`, 13 TOML-config CLI tests and one TOML test in
-  `tests/test_verify.py` are skipped and other TOML-dependent tests fail (the no-TOML path
-  itself is covered by `test_python310_toml_unavailable_note`). Node-based tests are skipped
-  when `node` is absent, and one pytest-subtests test requires pytest 9 or newer. The suite has
-  run on Windows 10 / Python 3.12.10 only; the CI jobs (Ubuntu 3.10–3.13, Windows 3.12) have
-  not run on the current tree.
-- Not run on the current tree: CI, the GitHub Action and the example workflow. The repository
-  is private and has no release tag. CI has run on the initial commit only, not on the current
-  tree; the Action and the example workflow have not run on GitHub at all. The Action's YAML
-  was parsed, its shell step passed `bash -n`, and the step
-  was exercised locally under Git Bash on Windows against fixture repositories: base-config
-  fallback with empty `test-command`/`timeout`, reports written under `RUNNER_TEMP`, `verdict`
-  and `report` outputs (including `verdict=error` on rejected inputs), `not_proven`/`no_tests`
-  failure paths, `fail-on-no-tests`, pass-evidence modes (`summary`, `summary-allow-skipped`,
-  `exit-code`), invalid inputs exiting 2, and an environment-scrub check in which a test tried
-  to write all four GitHub command files and dump the scrubbed variables plus fake
+- The release tree (tag `v0.1.0`, commit `c6f17e3`) has 383 tests (177 `tests/test_verify.py`,
+  39 `tests/test_cli.py`, 167 `tests/test_repro.py`). CI run
+  [49845620733](https://github.com/LaCampanella1811/failtopass/actions/runs/49845620733) passed
+  on Ubuntu with Python 3.10–3.13 (with `tomli` installed on 3.10 and `pytest>=9,<10`) and on
+  Windows with Python 3.12; details are recorded under
+  [Test suite runs](#test-suite-runs). A local serial run on the pre-TAP-fix tree (379 tests)
+  passed on Windows 10 / Python 3.12.10 in 704.07s; it is historical. On Python 3.10 the CI
+  workflow installs `tomli` so the TOML tests run; without `tomli`, 13 TOML-config CLI tests and
+  one TOML test in `tests/test_verify.py` skip and other TOML-dependent tests fail (the no-TOML
+  path itself is covered by `test_python310_toml_unavailable_note`). Node-based tests are
+  skipped when `node` is absent, and one pytest-subtests test requires pytest 9 or newer.
+- The composite Action ran on GitHub against tag `v0.1.0` in a same-repo smoke pull request
+  (since closed; the smoke branches were removed). Three runs: a failing-then-fixed test gave
+  `PROVEN` ([49846036220](https://github.com/LaCampanella1811/failtopass/actions/runs/49846036220)),
+  a vacuous test gave `not_proven` with the Action step failing and the report uploaded
+  ([49846624014](https://github.com/LaCampanella1811/failtopass/actions/runs/49846624014)), and a
+  reverted fix gave `head_failed`
+  ([49846289560](https://github.com/LaCampanella1811/failtopass/actions/runs/49846289560)). The
+  smoke test also asserted the workflow-command env scrub and checked the report's non-test
+  warning. `examples/workflows/failtopass.yml` uses the same tag and inputs; it was not run
+  verbatim as a separate workflow.
+- The Action's YAML was parsed, its shell step passed `bash -n`, and the step was also exercised
+  locally under Git Bash on Windows against fixture repositories: base-config fallback with
+  empty `test-command`/`timeout`, reports written under `RUNNER_TEMP`, `verdict` and `report`
+  outputs (including `verdict=error` on rejected inputs), `not_proven`/`no_tests` failure paths,
+  `fail-on-no-tests`, pass-evidence modes (`summary`, `summary-allow-skipped`, `exit-code`),
+  invalid inputs exiting 2, and an environment-scrub check in which a test tried to write all
+  four GitHub command files and dump the scrubbed variables plus fake
   `GITHUB_TOKEN`/`GH_TOKEN`/`ACTIONS_RUNTIME_TOKEN`; it saw none of them and left the files
-  untouched. That is not a GitHub runner.
+  untouched. The GitHub smoke runs above are the real-runner check.
+- Not available yet: a PyPI package. Install from the tagged GitHub source; `pip install
+  failtopass` will not work until PyPI publishing is set up. The repository is public and tag
+  `v0.1.0` is pushed.
 - No external users, no public benchmark, and no real Go/Cargo/Ruby/TypeScript toolchains in
   the end-to-end runs here. Those classifiers are covered by unit tests with standard runner
-  output; Node cases ran with Node v24.19.0. End-to-end runs used Windows 10 and Python 3.12.10
-  only. The suite has not run on Linux; the GNUmakefile case-handling bug was found precisely
-  because earlier test runs had only happened on Windows.
+  output. Local Node cases ran with Node v24.19.0 (spec reporter default), while the CI runner's
+  default is the TAP reporter; both reporters are covered. Local end-to-end runs used Windows 10
+  and Python 3.12.10; the CI run covers Ubuntu and Windows.
 
 ## Issue reproduction: issue to failing test
 
@@ -200,6 +212,12 @@ those reviews changed before this snapshot:
   cause a conservative `inconclusive`; fake post-summary text that prints its own terminal
   summary line is the other documented residual. `node --test`, `vitest`, `jest`, `mocha`,
   `cargo` and `go` commands are excluded from output-based pytest detection.
+- **Node TAP output.** Node's `--test` default reporter differs by version: Node 24 on this
+  host uses the spec reporter, while the CI runner uses the TAP reporter. Missing-module
+  failures at test-file load or inside a lazy `require`/`import` are recognised as load errors
+  in both reporters (TAP-prefixed `# Error:` lines, `requireStack`, `code: MODULE_NOT_FOUND`,
+  `Subtest` and stack frames, and wrapper commands), while a TAP assertion failure stays a test
+  failure. The first CI runs exposed the gap: local runs had only exercised the spec reporter.
 - **Harness symmetry, POSIX-safe.** Changed harness files (`conftest.py`, `pytest.ini`/
   `.pytest.ini`/`pytest.toml`/`.pytest.toml`, `tox.ini`, `setup.cfg`, `pyproject.toml`,
   `.coveragerc`, Jest/Vitest/Vite config and setup, `.mocharc.*`, `package.json`,
@@ -263,25 +281,28 @@ those reviews changed before this snapshot:
 ## Test suite runs
 
 The suite is `python -m pytest -q` from the repository root, after `python -m pip install -e .
-pytest`. It needs Git, Node.js for the Node-based tests, and `tomli` on Python 3.10 for the
-TOML-config tests. On the final tree, `python -m pytest --collect-only -q` collects 379 tests
-(173 `tests/test_verify.py`, 39 `tests/test_cli.py`, 167 `tests/test_repro.py`).
+'pytest>=9,<10'` (plus `tomli` on Python 3.10, and Node.js for the Node-based tests). On the
+release tree, `python -m pytest --collect-only -q` collects 383 tests (177
+`tests/test_verify.py`, 39 `tests/test_cli.py`, 167 `tests/test_repro.py`).
 
-- **Final tree (379 tests): the definitive serial run**, with no other pytest process running:
-  **379 passed in 704.07s (11:44), exit 0**, Windows 10, Python 3.12.10, pytest 9.1.1, Node
-  v24.19.0, 2026-12-16 23:50:30–2026-12-17 00:02:14. This is the release gate for the suite; the
-  raw log is not committed to the repository, and this record (command, environment, date, count,
-  duration, exit code) is the durable summary.
+- **Release tree (383 tests): CI run
+  [49845620733](https://github.com/LaCampanella1811/failtopass/actions/runs/49845620733), on
+  commit `c6f17e3` / tag `v0.1.0`:** all jobs passed — Ubuntu for Python 3.10, 3.11, 3.12 and
+  3.13 (with `tomli` installed on 3.10) and Windows for Python 3.12 (which ran the Node TAP
+  fix). This is the release gate for the suite; see the run for per-job timing.
+- **Local serial run on the pre-TAP-fix tree (379 tests):** 379 passed in 704.07s (11:44), exit
+  0, Windows 10, Python 3.12.10, pytest 9.1.1, Node v24.19.0, 2026-12-16
+  23:50:30–2026-12-17 00:02:14. Historical: it predates the Node TAP-reporter handling added
+  before the release, and the CI run above is the release-tree record.
 - **Pre-encoding-tests tree (373 tests):** before the six CLI console-encoding tests were added,
-  a serial run passed **373 in 641.52s (10:41), exit 0** (Windows 10, Python 3.12.10, pytest
-  9.1.1, 2026-12-16 23:32:47–23:43:29).
+  a local serial run passed 373 in 641.52s (10:41), exit 0 (Windows 10, Python 3.12.10, pytest
+  9.1.1, 2026-12-16 23:32:47–23:43:29). Historical.
 - **Earlier tree (325 tests):** 325 passed in 514.92s; two further independent serial runs on
-  that tree passed in 511.70s and 511.53s. Historical; the final-tree run supersedes it.
+  that tree passed in 511.70s and 511.53s. Historical.
 - **Earlier tree (259 tests):** four serial runs passed in 394.33s, 453.41s, 371.72s and
   364.35s. Historical.
-- The CI matrix in `.github/workflows/ci.yml` (`ubuntu-latest` for Python 3.10–3.13, with
-  `tomli` installed on 3.10 and `pytest>=9,<10`; plus `windows-latest` on Python 3.12) has not
-  run on the current tree; CI ran on the initial commit only. Without `tomli`, 13 TOML-config
+- An earlier CI run on the initial commit passed; it predates the release-tree code and the Node
+  TAP handling. The release-tree CI run above supersedes it. Without `tomli`, 13 TOML-config
   CLI tests and one verify TOML test skip, and other TOML-dependent tests fail; the no-TOML
   path itself is covered by `test_python310_toml_unavailable_note`.
 
@@ -304,17 +325,19 @@ POS1/POS2/NEG1 need pytest 9 on the test runner for `subTest` tests (pytest 9.1.
 were used); older pytest versions print a plain `N passed` line and are simpler. The re-check
 used separate virtualenvs with the projects' test dependencies, so the red/green counts above
 come from those environments. The issue-reproduction and dogfooding reports in this directory
-are the durable record; raw logs are not included in the repository.
+are the durable record; raw logs are not included in the repository. To reproduce the release
+suite locally, run `python -m pytest -q` from the repository root; the CI workflow uses the same
+command on Ubuntu and Windows.
 
 ## Limits of this validation
 
 - It covers three issues, nine commit pairs (including two crafted negative heads), two
-  repositories and one Windows/Python 3.12 machine. It is not a benchmark and has no external
+  repositories, local end-to-end runs on one Windows 10/Python 3.12.10 machine, and CI on
+  Ubuntu (Python 3.10–3.13) and Windows (Python 3.12). It is not a benchmark and has no external
   users yet.
-- The GitHub Action and the example workflow have not run on GitHub; CI has run on the initial
-  commit only, not on the current tree. The CI workflow defines Ubuntu 3.10–3.13 and Windows
-  3.12 jobs; they have not run on this tree. The Action's YAML and shell step were checked
-  locally, not on a hosted runner.
+- The Action has run on GitHub only in the same-repo smoke pull request recorded above;
+  `examples/workflows/failtopass.yml` was not run verbatim as a separate workflow. The Action
+  has not been exercised from a fork or another repository.
 - Go, Cargo, Ruby and TypeScript classification is exercised with unit tests and standard
   runner output fixtures; those toolchains were not installed for the end-to-end runs. Go pass
   evidence requires `-v`; Vitest, Ruby and TypeScript pass evidence requires `exit-code`.
@@ -328,3 +351,5 @@ are the durable record; raw logs are not included in the repository.
 - `verify` is file-level, has no tamper comparison, and trusts changed harness files and the
   tests themselves; `repro` without `--fix-ref` accepts any failing test. See
   [design.md](../design.md#evidence-semantics-and-limits) for the complete list.
+- There is no PyPI package yet; installation is from the tagged GitHub source. Local validation
+  did not test a PyPI-installed package, and no external user adoption has been measured.

@@ -1,7 +1,7 @@
 # Example workflow: run failtopass on every pull request.
 #
 # Copy this file to .github/workflows/failtopass.yml.
-# The action is not released yet; pin it to a release tag or commit SHA once one exists.
+# The action is tagged v0.1.0; pin `uses:` to the release tag or a commit SHA.
 name: failtopass
 
 on:
@@ -54,7 +54,7 @@ jobs:
       # the base ref has no failtopass config. A pull request cannot change this input.
       - name: Verify changed tests fail on base and pass on head
         id: verify
-        uses: LaCampanella1811/failtopass@v0
+        uses: LaCampanella1811/failtopass@v0.1.0
         with:
           base: ${{ github.event.pull_request.base.sha }}
           test-command: python -m pytest -q {tests}
@@ -63,7 +63,7 @@ jobs:
       # RUNNER_TEMP (not the workspace) and is exposed as the step's `report` output. To keep it,
       # add a step such as:
       #
-      #   - uses: actions/upload-artifact@v4
+      #   - uses: actions/upload-artifact@v7
       #     if: always()
       #     with:
       #       name: failtopass-report

@@ -238,8 +238,9 @@ Decision order for a non-zero exit:
    failed to run`, an indented `Cannot find module/package`, `FAIL ... [build failed]`,
    `error[E...]:`, `error: could not compile`, `cannot load such file -- ...`, `error TS...`,
    `Build failed` / `Compilation failed`, and a Node test file (under `node --test` or via a
-   test-like Require stack) that cannot resolve a module. Plain Python scripts get a best-effort
-   top-level import-traceback check.
+   test-like Require stack, in Node's spec or TAP reporter output, including a lazy
+   `require`/`import` inside a test) that cannot resolve a module; a TAP assertion failure stays a
+   test failure. Plain Python scripts get a best-effort top-level import-traceback check.
 2. **Runner-level environment failures, only if the runner never ran tests.** Shell `command not
    found` / `is not recognized`, missing `python -m` module or script, Node/Mocha entry point
    missing at column 0, npm missing script/ENOENT, Go/Cargo module-resolution errors, `make: No
@@ -618,7 +619,9 @@ verdict and SHAs stay outside.
   keep the normal environment). Reports and the JSON file are written under
   `$RUNNER_TEMP/failtopass-verify`, outside the checkouts, recreated before the run; the step
   summary is appended from there and the `report` output is that path. The log stream is wrapped
-  in `::stop-commands::` while failtopass prints. Residual: the runner's command files still
+  in `::stop-commands::` while failtopass prints. The Action smoke runs on GitHub against tag
+  `v0.1.0` (positive `PROVEN`, negative `not_proven` and `head_failed`) are recorded in the
+  validation notes; the example workflow was not run verbatim. Residual: the runner's command files still
   live under `$RUNNER_TEMP`, and PR test code runs with the rest of the runner's ambient
   environment, network access and filesystem write access, and can print arbitrary log lines.
   The env scrub is defense in depth, not a sandbox.
@@ -659,11 +662,12 @@ verdict and SHAs stay outside.
   `head_failed`); setting `PYTHONIOENCODING=utf-8` for the CLI (inherited by children) avoids
   it. Child output is decoded as UTF-8, while a cp936 console pipe may deliver GBK bytes; the
   failure is conservative, not a false `proven`.
-- Coverage in CI: `.github/workflows/ci.yml` defines `ubuntu-latest` jobs for Python 3.10 to
-  3.13 (with `tomli` on 3.10 and `pytest>=9,<10`) and a `windows-latest` job for Python 3.12.
-  The workflow has not run on the current tree yet; see the validation notes. Go, Cargo, Ruby
-  and TypeScript classification is tested with standard-output fixtures, not by installing
-  those toolchains; Node cases require `node` on the runner.
+- Coverage in CI: `.github/workflows/ci.yml` runs the suite on `ubuntu-latest` for Python 3.10 to
+  3.13 (with `tomli` on 3.10 and `pytest>=9,<10`) and on `windows-latest` for Python 3.12; the
+  release-tree run [49845620733](https://github.com/LaCampanella1811/failtopass/actions/runs/49845620733)
+  passed all jobs. See the validation notes for results. Go, Cargo, Ruby and TypeScript classification is tested
+  with standard-output fixtures, not by installing those toolchains; Node cases require `node`
+  on the runner, and both the local spec reporter and the CI runner's TAP reporter are covered.
 
 ## Related work
 
