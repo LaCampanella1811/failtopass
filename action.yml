@@ -10,7 +10,7 @@ inputs:
   base:
     description: >-
       Base git ref or SHA the changed tests must fail on. For pull_request events pass
-      ${{ github.event.pull_request.base.sha }}. failtopass reads its config (test command,
+      the pull request base SHA (github.event.pull_request.base.sha). failtopass reads its config (test command,
       selection, timeout, pass evidence) from this commit, never from the pull request head, and
       diffs from merge-base(base, head) to head. The commit must exist in the local clone, so
       check out the repository with fetch-depth: 0 before running this action. The head is the
