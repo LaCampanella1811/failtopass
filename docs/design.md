@@ -719,7 +719,8 @@ Next candidates, in no fixed order:
 
 ## Validation
 
-See [validation/](validation/) for the issue-reproduction reports and the dogfooding runs of
-`verify` on real commits. The current validation status, including what has not been run on
-GitHub yet, is summarized at the top of [validation/README.md](validation/README.md) and in the
-README.
+See [validation/](validation/) for the issue-reproduction reports, the dogfooding runs of
+`verify` on real commits, and the release-tree CI and Action smoke runs. Validation status,
+including what has not been exercised (the example workflow verbatim, the Action from a fork or
+another repository, a PyPI install, and external users), is summarized at the top of
+[validation/README.md](validation/README.md) and in the README.
