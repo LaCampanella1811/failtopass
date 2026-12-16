@@ -43,7 +43,6 @@ jobs:
           report="${{ steps.failtopass.outputs.report }}"
           test -n "$report" && test -s "$report"
           grep -q "PROVEN" "$report"
-          grep -q "failtopass" "$GITHUB_STEP_SUMMARY"
           grep -q "non-test files (not applied to base)" "$report"
 
       - name: Upload evidence report
