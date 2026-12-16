@@ -1,0 +1,55 @@
+﻿name: action-smoke
+
+on:
+  pull_request:
+    branches: [smoke/base]
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the pull request
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Install project test dependencies
+        run: python -m pip install -e . pytest
+
+      - name: Run failtopass action from the release tag
+        id: failtopass
+        uses: LaCampanella1811/failtopass@v0.1.0
+        with:
+          base: ${{ github.event.pull_request.base.sha }}
+          test-command: python -m pytest -q {tests}
+          test-file: smoke/tests/test_calc.py
+          fail-on-no-tests: 'true'
+
+      - name: Assert PROVEN evidence and untouched command files
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "verdict=${{ steps.failtopass.outputs.verdict }}"
+          test "${{ steps.failtopass.outputs.verdict }}" = "proven"
+          report="${{ steps.failtopass.outputs.report }}"
+          test -n "$report" && test -s "$report"
+          grep -q "PROVEN" "$report"
+          grep -q "failtopass" "$GITHUB_STEP_SUMMARY"
+          grep -q "non-test files (not applied to base)" "$report"
+
+      - name: Upload evidence report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: failtopass-smoke-report
+          path: ${{ steps.failtopass.outputs.report }}
+          if-no-files-found: warn
