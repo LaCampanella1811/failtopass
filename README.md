@@ -33,16 +33,22 @@ evidence that tests actually ran and passed. No model or network connection is n
 
 ## Install
 
-The repository is public and tagged `v0.1.0`. There is no PyPI package yet, so install from the
-tagged source:
+The repository is public and tagged `v0.1.0`. The PyPI distribution is `failtopass-cli`;
+install it from PyPI, or from the tagged source:
 
 ```bash
+python -m pip install failtopass-cli==0.1.0
+# or from the tagged source:
 python -m pip install "git+https://github.com/LaCampanella1811/failtopass@v0.1.0"
 # or from a checkout:
 git clone https://github.com/LaCampanella1811/failtopass
 cd failtopass
 python -m pip install -e .
 ```
+
+The PyPI distribution is named `failtopass-cli` because `failtopass` is too similar to the
+existing [`fail-to-pass`](https://pypi.org/project/fail-to-pass/) project; the command and import
+name remain `failtopass`.
 
 The Action snippets below use `LaCampanella1811/failtopass@v0.1.0`; pin a tag or commit SHA (see
 [GitHub Action](#github-action)).
@@ -606,6 +612,11 @@ See [Related work](#related-work).
 The fail-to-pass idea has company. These are the closest projects as of December 2026; all are
 early and small, and several do parts of this job with more machinery than failtopass has.
 
+- [fail-to-pass](https://pypi.org/project/fail-to-pass/) (PyPI; Apache-2.0) is the closest in
+  name and scope: per-test transition classification from repeated structured runs, Go `test
+  -json` and Vitest JSON, base/head snapshots, and a composite Action. It goes deeper on per-test
+  evidence than failtopass does today; its existence is also why our PyPI distribution is named
+  `failtopass-cli`.
 - [proofcheck-ai](https://github.com/bhaskargurram-ai/proofcheck) ([PyPI](https://pypi.org/project/proofcheck-ai/))
   is the closest overlap: a claims-first PR evidence system with changed tests on base and head,
   per-test outcomes from JUnit XML, config read from the base commit, issue-reproducer replay,
@@ -663,7 +674,9 @@ shipping a model or a service.
   and a reverted fix gave `head_failed`
   ([run 49846289560](https://github.com/LaCampanella1811/failtopass/actions/runs/49846289560)). The
   smoke test also checked the workflow-command env scrub and the report's non-test warning.
-- PyPI is pending (install from the tagged GitHub source); there are no external users yet.
+- The PyPI distribution is [`failtopass-cli`](https://pypi.org/project/failtopass-cli/) 0.1.0
+  (`pip install failtopass-cli==0.1.0`); the name `failtopass` was too similar to the existing
+  `fail-to-pass` project. There are no external users yet.
 
 This is early validation, not a benchmark: three issues, nine commit pairs (five real merged
 commits plus four negative/crafted cases), two repositories, local end-to-end runs on Windows

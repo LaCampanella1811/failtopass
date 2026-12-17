@@ -9,7 +9,7 @@ failtopass 查的就是这件事：一个修 bug 的 PR，改动过的测试放�
 
 本地 CLI，加一个 GitHub Action。Python 3.10+，运行时不需要装第三方包，MIT 许可。verify 不用模型，工具本身也不联网；`repro` 才需要读 issue、跑你的 agent。
 
-> 现在的状态：仓库已经公开，打了 tag `v0.1.0`（发布 commit `c6f17e3`）；还没发到 PyPI，得从带 tag 的 GitHub 源装。CI 在发布 commit 上全部通过（Ubuntu 3.10–3.13 和 Windows 3.12），Action 也在真实 tag 上做过冒烟；结果和记录见下面的“验证到哪一步”和 [docs/validation](https://github.com/LaCampanella1811/failtopass/tree/main/docs/validation)。中文文档对应 [English README](https://github.com/LaCampanella1811/failtopass/blob/main/README.md)。
+> 现在的状态：仓库已经公开，打了 tag `v0.1.0`（发布 commit `c6f17e3`）；PyPI 上的发行名是 `failtopass-cli`（`pip install failtopass-cli==0.1.0`；`failtopass` 和已有项目 `fail-to-pass` 太像，被 PyPI 拦了；命令和 import 名仍是 `failtopass`）。CI 在发布 commit 上全部通过（Ubuntu 3.10–3.13 和 Windows 3.12），Action 也在真实 tag 上做过冒烟；结果和记录见下面的“验证到哪一步”和 [docs/validation](https://github.com/LaCampanella1811/failtopass/tree/main/docs/validation)。中文文档对应 [English README](https://github.com/LaCampanella1811/failtopass/blob/main/README.md)。
 
 ## 为什么
 
@@ -23,15 +23,19 @@ TDD 的规矩是先红后绿：没见它红过，就不算绿。failtopass 这�
 
 ## 装和跑
 
-仓库已经公开，打了 tag `v0.1.0`。还没发 PyPI，所以从带 tag 的源码装：
+仓库已经公开，打了 tag `v0.1.0`。PyPI 上的发行名是 `failtopass-cli`，可以直接装：
 
 ```bash
+python -m pip install failtopass-cli==0.1.0
+# 或者从带 tag 的源码装：
 python -m pip install "git+https://github.com/LaCampanella1811/failtopass@v0.1.0"
 # 或者克隆下来装本地副本：
 git clone https://github.com/LaCampanella1811/failtopass
 cd failtopass
 python -m pip install -e .
 ```
+
+PyPI 包名用 `failtopass-cli` 而不是 `failtopass`，是因为后者和已有的 [`fail-to-pass`](https://pypi.org/project/fail-to-pass/) 项目太像，被 PyPI 拦了；命令和 import 名仍然是 `failtopass`。
 
 下面的 Action 示例用 `LaCampanella1811/failtopass@v0.1.0`；固定到某个 tag 或 commit SHA 就行（见 [GitHub Action](#github-action)）。
 
@@ -298,7 +302,7 @@ fix 检查会让红绿两边看到同一套测试侧文件：
 - **dogfooding**：`verify` 在 more-itertools 和 loguru 的 5 个真实已合并 commit 和 4 个反例/构造用例上跑过。最早那轮用的是加固前的 0.1.0 构建，抓出了分类和 verdict 的真问题：断言文本里出现 `ModuleNotFoundError` 被误判成加载错误、base 过而 head 挂的 verdict 缺口、命令跑不起来没归到环境错误；都在 0.1.0 定稿前修了，那轮结果只当历史记录看。加固后的构建把同样 9 组 commit 对重跑过（前后两版加固后的树都跑过），结论一致：POS1–POS5 是 `proven`，NEG1 `not_proven`、NEG2 `no_tests`、NEG3 `head_failed`、NEG4 `inconclusive`。逐例结果和 red/green 摘要在 [docs/validation/README.md](https://github.com/LaCampanella1811/failtopass/blob/main/docs/validation/README.md)。
 - **发布树和 CI**：发布树（tag `v0.1.0`，commit `c6f17e3`）有 383 个用例（`tests/test_verify.py` 177、`tests/test_cli.py` 39、`tests/test_repro.py` 167）。CI run [49845620733](https://github.com/LaCampanella1811/failtopass/actions/runs/49845620733) 在 Ubuntu（Python 3.10–3.13，3.10 装 `tomli`，`pytest>=9,<10`）和 Windows（Python 3.12，带 Node TAP 修复）上全部通过；逐 job 耗时在 [docs/validation/README.md](https://github.com/LaCampanella1811/failtopass/blob/main/docs/validation/README.md)。更早那次 CI 只在最初的 commit 上跑过，早于发布树的代码和 Node TAP 处理。发布前那棵 379 个用例的树（173 verify、39 CLI、167 repro；还没加 Node TAP 处理）在本地 Windows 10 / Python 3.12.10 上单独串行跑过一遍，全过、退出码 0（704.07 秒）；那是历史记录。
 - **Action 冒烟**：Action 在 GitHub 上用 tag `v0.1.0` 在同一个仓库的冒烟 PR 里跑过（冒烟 PR 已关，分支也删了）：一个先挂后修的测试拿到 `PROVEN`（[run 49846036220](https://github.com/LaCampanella1811/failtopass/actions/runs/49846036220)）；一个空测试拿到 `not_proven`，Action step 失败、报告已上传（[run 49846624014](https://github.com/LaCampanella1811/failtopass/actions/runs/49846624014)）；一个把修复回退掉的测试拿到 `head_failed`（[run 49846289560](https://github.com/LaCampanella1811/failtopass/actions/runs/49846289560)）。这次冒烟还检查了 workflow 命令文件的环境变量清理和报告里的非测试文件警告。示例 workflow 用的是同一个 tag 和同样的输入，但没有单独原样跑过。
-- **本地验证和 PyPI**：Action 的 YAML 解析过，shell 步骤在本地 Git Bash 上跑过（base 配置回退、`RUNNER_TEMP` 报告、环境变量清理、`summary`/`summary-allow-skipped`/`exit-code` 三种模式、`test-glob`、`no_tests` + `fail-on-no-tests`、非法输入退出 2），不是在 GitHub runner 上。PyPI 还没发，得从带 tag 的 GitHub 源装（`pip install failtopass` 现在还不行）；仓库已经公开，tag `v0.1.0` 已经推上去。目前还没有外部用户。
+- **本地验证和 PyPI**：Action 的 YAML 解析过，shell 步骤在本地 Git Bash 上跑过（base 配置回退、`RUNNER_TEMP` 报告、环境变量清理、`summary`/`summary-allow-skipped`/`exit-code` 三种模式、`test-glob`、`no_tests` + `fail-on-no-tests`、非法输入退出 2），不是在 GitHub runner 上。PyPI 上的发行名是 `failtopass-cli` 0.1.0（为什么不是 `failtopass`，见“装和跑”）；仓库已经公开，tag `v0.1.0` 已经推上去。目前还没有外部用户。
 
 这是早期验证，不是 benchmark：三个 issue、九个 commit 对（含两个构造的反例 head）、两个仓库、本地在 Windows 10 / Python 3.12.10 上跑过端到端，CI 在 Ubuntu 和 Windows 上都全部通过，还没有外部用户。Go、Cargo、Ruby、TypeScript 的分类只用单元测试和标准输出样本验过，端到端没装这些工具链（Node 用 v24.19.0）；本地端到端只在 Windows 10 + Python 3.12.10 上跑过。
 
@@ -306,6 +310,7 @@ fix 检查会让红绿两边看到同一套测试侧文件：
 
 这个方向还很新，用户都不多，没有谁成了标准。下面这些是 2026 年 12 月看到的、跟 failtopass 关系最近的几个（变化很快）：
 
+- [fail-to-pass](https://pypi.org/project/fail-to-pass/)（PyPI；Apache-2.0）：名字和方向都最近，按“逐用例迁移”分类（重复跑、结构化结果），支持 Go test JSON、Vitest JSON、base/head 快照和 composite Action；在逐用例证据上比 failtopass 现在做得深。我们的 PyPI 包名被迫加 `-cli`，也是因为它。
 - [proofcheck-ai](https://github.com/bhaskargurram-ai/proofcheck)：也查 PR 测试是不是 fail→pass，也读 base 配置，也能从 issue 复现，还做了 PR 评论卡片、可选 LLM 写测试和三层工作流。它把 base 上的 import/collection 失败也算成强证据，跟我们的判断相反；依赖和接入也更重。
 - [FailGate](https://github.com/san086041-glitch/FailGate)：先写测试、验它按 issue 描述失败，再封存（receipt），之后用密封测试给修复 PR 判分，还带防篡改和相关回归检查；走 Docker + App + MCP，只支持 Python/pytest。它那套判分方式比 failtopass 现在的做法强；failtopass 审的是 PR 自带的测试，也没有密封测试和防篡改检查。
 - [pr-witness](https://github.com/talhayme/pr-witness)：反方向，拿 base 的旧测试去跑 PR 的新代码，查回归、被改掉的断言和 skip 注水；跟 failtopass 互补，可以一起用。

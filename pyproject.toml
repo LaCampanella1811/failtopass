@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "failtopass"
+name = "failtopass-cli"
 version = "0.1.0"
 description = "Evidence gate for bug-fix pull requests: tests must fail without the fix and pass with it."
 readme = "README.md"
