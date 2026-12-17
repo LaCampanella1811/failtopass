@@ -676,7 +676,8 @@ shipping a model or a service.
   smoke test also checked the workflow-command env scrub and the report's non-test warning.
 - The PyPI distribution is [`failtopass-cli`](https://pypi.org/project/failtopass-cli/) 0.1.0
   (`pip install failtopass-cli==0.1.0`); the name `failtopass` was too similar to the existing
-  `fail-to-pass` project. There are no external users yet.
+  `fail-to-pass` project. A clean-venv install from PyPI was verified. There are no external
+  users yet.
 
 This is early validation, not a benchmark: three issues, nine commit pairs (five real merged
 commits plus four negative/crafted cases), two repositories, local end-to-end runs on Windows

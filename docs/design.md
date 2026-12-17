@@ -674,6 +674,10 @@ verdict and SHAs stay outside.
 The closest projects as of December 2026; all are early and small. The README has links and a
 longer comparison.
 
+- **fail-to-pass** (PyPI; Apache-2.0) is the closest in name and scope: per-test transition
+  classification from repeated structured runs, Go test JSON/Vitest JSON, base/head snapshots and
+  a composite Action. It has the per-test evidence failtopass lacks today; its existence is also
+  why the PyPI distribution is named `failtopass-cli`.
 - **proofcheck-ai** is the closest overlap: changed tests on base/head with per-test JUnit
   outcomes, base-ref config, issue-reproducer replay, hunk ablation, a proof-card comment and a
   three-zone workflow. Broader and heavier; it counts a base import/collection failure as
@@ -722,5 +726,5 @@ Next candidates, in no fixed order:
 See [validation/](validation/) for the issue-reproduction reports, the dogfooding runs of
 `verify` on real commits, and the release-tree CI and Action smoke runs. Validation status,
 including what has not been exercised (the example workflow verbatim, the Action from a fork or
-another repository, a PyPI install, and external users), is summarized at the top of
+another repository, and external users), is summarized at the top of
 [validation/README.md](validation/README.md) and in the README.

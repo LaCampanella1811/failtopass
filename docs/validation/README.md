@@ -48,8 +48,12 @@ included in this repository; the tables and records below are the durable summar
   four GitHub command files and dump the scrubbed variables plus fake
   `GITHUB_TOKEN`/`GH_TOKEN`/`ACTIONS_RUNTIME_TOKEN`; it saw none of them and left the files
   untouched. The GitHub smoke runs above are the real-runner check.
-- Not available yet: a PyPI package. Install from the tagged GitHub source; `pip install
-  failtopass` will not work until PyPI publishing is set up. The repository is public and tag
+- PyPI: the distribution is [`failtopass-cli`](https://pypi.org/project/failtopass-cli/) 0.1.0,
+  published from `main` (`a36394d`) through the Trusted Publisher workflow
+  ([run 49959573468](https://github.com/LaCampanella1811/failtopass/actions/runs/49959573468)).
+  A clean-venv `pip install failtopass-cli==0.1.0` and `failtopass --version` were verified.
+  `failtopass` was rejected by PyPI as too similar to the existing `fail-to-pass` project;
+  `src/` and `tests/` are unchanged from tag `v0.1.0`. The repository is public and tag
   `v0.1.0` is pushed.
 - No external users, no public benchmark, and no real Go/Cargo/Ruby/TypeScript toolchains in
   the end-to-end runs here. Those classifiers are covered by unit tests with standard runner
@@ -351,5 +355,5 @@ command on Ubuntu and Windows.
 - `verify` is file-level, has no tamper comparison, and trusts changed harness files and the
   tests themselves; `repro` without `--fix-ref` accepts any failing test. See
   [design.md](../design.md#evidence-semantics-and-limits) for the complete list.
-- There is no PyPI package yet; installation is from the tagged GitHub source. Local validation
-  did not test a PyPI-installed package, and no external user adoption has been measured.
+- The PyPI distribution is `failtopass-cli` 0.1.0; a clean-venv install from PyPI was verified.
+  No external user adoption has been measured.
